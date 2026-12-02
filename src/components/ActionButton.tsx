@@ -1,81 +1,81 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useTransition } from 'react';
+import { useConfirm, useToast } from './Feedback';
 
 type Result = { error?: string; ok?: boolean } | undefined;
 
-/** Button that runs a server action, shows a pending state, and optionally asks for a reason first. */
+/**
+ * Button that runs a server action with a proper confirm dialog (never the browser's grey box),
+ * an optional reason step with preset chips, a pending spinner and a toast with the result.
+ */
 export function ActionButton({
   action,
   label,
   className = 'btn-primary',
   confirm,
+  confirmBody,
+  confirmLabel,
   askReason,
+  reasons,
+  done,
+  danger,
+  onDone,
 }: {
   action: (reason: string) => Promise<Result>;
-  label: string;
+  label: React.ReactNode;
   className?: string;
+  /** Dialog title asking to confirm. */
   confirm?: string;
+  confirmBody?: React.ReactNode;
+  confirmLabel?: string;
+  /** Ask for a reason (dialog label), optionally with preset chips. */
   askReason?: string;
+  reasons?: string[];
+  /** Toast shown after success. */
+  done?: string;
+  danger?: boolean;
+  /** Runs after success (e.g. leave a page whose record was deleted). */
+  onDone?: () => void;
 }) {
   const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
-  const [reason, setReason] = useState('');
+  const ask = useConfirm();
+  const toast = useToast();
 
   const go = (r: string) =>
     start(async () => {
-      setError(null);
       const res = await action(r);
-      if (res?.error) setError(res.error);
-      else setAsking(false);
+      if (res?.error) return toast({ text: res.error, tone: 'error' });
+      if (done) toast(done);
+      onDone?.();
     });
 
-  if (asking)
-    return (
-      <span className="flex flex-wrap items-center gap-2">
-        <label className="sr-only" htmlFor="reason">
-          {askReason}
-        </label>
-        <input id="reason" className="input h-10 w-56" placeholder={askReason} value={reason} onChange={(e) => setReason(e.target.value)} />
-        <button className={className} disabled={pending} onClick={() => go(reason)}>
-          {pending ? (
-          <>
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
-            {label}
-          </>
-        ) : (
-          label
-        )}
-        </button>
-        <button className="btn-ghost" onClick={() => setAsking(false)}>
-          Back
-        </button>
-        {error && <span className="text-sm text-maroon">{error}</span>}
-      </span>
-    );
-
   return (
-    <span className="inline-flex flex-col gap-1">
-      <button
-        className={className}
-        disabled={pending}
-        onClick={() => {
-          if (askReason) return setAsking(true);
-          if (confirm && !window.confirm(confirm)) return;
-          go('');
-        }}
-      >
-        {pending ? (
-          <>
-            <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
-            {label}
-          </>
-        ) : (
-          label
-        )}
-      </button>
-      {error && <span className="text-sm text-maroon">{error}</span>}
-    </span>
+    <button
+      type="button"
+      className={className}
+      disabled={pending}
+      onClick={async () => {
+        if (askReason) {
+          const r = await ask({
+            title: confirm ?? (typeof label === 'string' ? label : 'Are you sure?'),
+            body: confirmBody,
+            confirmLabel: confirmLabel ?? (typeof label === 'string' ? label : 'Confirm'),
+            tone: danger ? 'danger' : 'primary',
+            reason: { label: askReason, presets: reasons },
+          });
+          if (typeof r === 'string' && r) go(r);
+          return;
+        }
+        if (confirm) {
+          const ok = await ask({ title: confirm, body: confirmBody, confirmLabel: confirmLabel ?? (typeof label === 'string' ? label : 'Confirm'), tone: danger ? 'danger' : 'primary' });
+          if (!ok) return;
+        }
+        go('');
+      }}
+    >
+      {pending && <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />}
+      {label}
+    </button>
   );
 }

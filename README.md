@@ -13,6 +13,12 @@ A marketplace for licensed Sivakasi firecracker sellers. Customers browse and or
    1. `supabase/migrations/0001_init.sql`: tables, security rules, order functions, storage buckets, categories, default Delhi/Punjab blocks.
    2. `supabase/migrations/0002_hero_slides.sql`: home page hero carousel (*Admin → Home page slides*).
    3. `supabase/migrations/0003_bulk_buyers_and_auth.sql`: bulk buyers (replaces wholesale), phone sign-up, safer password reset. It runs in one transaction, so if it fails nothing changes.
+   4. `supabase/migrations/0004_admin_tools.sql`: owner/staff admins, activity log, invoices, refunds, commission and weekly seller payouts. Existing admins become owners.
+   5. `supabase/migrations/0005_invoice_issuer_and_payout_rule.sql`: invoices are issued in crackers.org.in's name, and payouts count only delivered orders.
+   6. `supabase/migrations/0006_admin_speed_and_realtime.sql`: indexes for the admin queues, and live updates for the payments screen. Also check **Database → Publications → supabase_realtime** lists `orders` (the migration adds it; free plan is fine).
+   7. `supabase/migrations/0007_account_security.sql`: locks the shop mobile, UPI and payout bank account (changes go through owner approval) and the mobile used for reset codes.
+   8. `supabase/migrations/0008_first_password.sql`: removes a helper from an earlier version (safe to run, also done by 0009).
+   9. `supabase/migrations/0009_delete_seller.sql`: lets owners delete a test seller completely (shop, products, files and login). Shops with orders or payouts can't be deleted.
 3. Do every step in **[Supabase dashboard setup for bulk buyers & OTP](#supabase-dashboard-setup-for-bulk-buyers--otp)** below. Phone login, invites and password resets don't work until you do.
 
 ## 2. Run the app
@@ -32,10 +38,12 @@ npm run dev                  # http://localhost:3000
 | `NEXT_PUBLIC_SUPPORT_PHONE` | Consignee phone for the LR; also shown in password emails and "link expired" pages |
 | `WHATSAPP_MODE` | `manual` (default) or `cloud` |
 | `NEXT_PUBLIC_OTP_EXPIRY_SECONDS` | Must match *SMS OTP expiry* in Supabase (recommended `300`). Used to tell "wrong code" from "expired code" |
-| `OTP_SENDER` | How the bulk-buyer password-reset code is sent: `console` (development only, prints to the server log), `whatsapp` or `msg91` |
+| `RESET_PHONE_CHECK` | `true` adds a code on the registered mobile to seller, admin and bulk-buyer password resets (needs `OTP_SENDER`). Off by default: resets use the email code only. |
+| `OTP_SENDER` | How the mobile reset code is sent: `console` (development only, prints to the server log), `whatsapp` or `msg91` |
 | `WHATSAPP_AUTH_TEMPLATE_NAME` | Approved WhatsApp **authentication** template, for `OTP_SENDER=whatsapp` |
 | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | For `OTP_SENDER=msg91` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile on the bulk application form. Leave empty to skip |
+| `CRON_SECRET` | Any long random string. Protects `/api/cron/daily-summary` (owners' 8 am WhatsApp summary). Vercel sends it automatically |
 | `REQUIRE_PHONE_FOR_ALL_RESETS` | `true` to require the phone code for seller/admin resets too. Default `false` (bulk buyers always need it) |
 
 Checks:
@@ -52,9 +60,11 @@ Customers sign up with their mobile number, so admins (and sellers who want an e
 **Authentication → Users → Add user → Create new user** (email + password, tick *Auto confirm*). Then run in the SQL editor:
 
 ```sql
-update profiles set role = 'admin'
+update profiles set role = 'admin', admin_level = 'owner'
 where id = (select id from auth.users where email = 'you@example.com');
 ```
+
+Check it says **1 row** updated (0 means the email doesn't match a user). After that, add more admins from **Admin → Admins** (owner or staff) instead of SQL.
 
 Log in at **/login/email** ("Seller or admin login" under the mobile form).
 
@@ -83,28 +93,18 @@ Do these once per Supabase project, in this order.
 1. **Run `0003_bulk_buyers_and_auth.sql`** in the SQL editor (after 0001 and 0002).
 2. **Authentication → Providers → Phone:** enable it and connect an SMS provider: Twilio, Vonage or Textlocal natively, or MSG91 through **Authentication → Hooks → Send SMS hook**. Set **SMS OTP expiry** to `300` seconds and put the same number in `NEXT_PUBLIC_OTP_EXPIRY_SECONDS`.
    **India:** register your sender ID and OTP template on the **DLT** portal through your SMS provider first. Without DLT approval, SMS to Indian numbers is silently dropped.
-3. **Authentication → SMTP Settings:** turn on **custom SMTP** (Brevo or Resend free tier, e.g. host `smtp-relay.brevo.com`, port `587`). Supabase's built-in mailer only sends a few emails an hour and **will** fail in production. After saving, raise *Rate limits → emails per hour*.
-4. **Authentication → Email Templates:** paste these two (keep the `{{ }}` parts exactly):
-
-   **Invite user** (subject: `Set your password – crackers.org.in`)
-   ```html
-   <h2>Welcome to crackers.org.in</h2>
-   <p>Your bulk buyer account is approved. Tap the button to set your password. The link works once.</p>
-   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=invite&next=/auth/set-password"
-         style="background:#9B1C1C;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none">Set your password</a></p>
-   <p>Didn't apply? Ignore this email. Questions? Call +91 XXXXX XXXXX.</p>
+3. **Sender: Crackers.org.in <sales@crackers.org.in>.** Supabase's built-in mailer always sends as "Supabase Auth", only a few emails an hour, and only to your Supabase team members, so sellers never get it. Use a mail provider instead (Zoho Mail, Brevo, Resend or Google Workspace):
+   - Add and verify the domain `crackers.org.in` with the provider: it gives you **SPF** and **DKIM** DNS records (add a **DMARC** record too). Without them the emails go to spam.
+   - Put the provider's SMTP details in `.env.local` (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`; `SMTP_FROM_EMAIL` and `SMTP_FROM_NAME` default to `sales@crackers.org.in` and `Crackers.org.in`).
+   - After it works, raise **Authentication → Rate limits → emails per hour**.
+4. **Branded emails:** create a personal access token at <https://supabase.com/dashboard/account/tokens>, put it in `.env.local` as `SUPABASE_ACCESS_TOKEN` (never in Vercel), then run:
+   ```bash
+   npm run email:push -- --dry-run   # shows what will change
+   npm run email:push                # installs it
    ```
-
-   **Reset password** (subject: `Reset your password – crackers.org.in`)
-   ```html
-   <h2>Reset your password</h2>
-   <p>Tap the button to choose a new password. Bulk buyers will also get a code on their registered mobile.</p>
-   <p><a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery&next=/auth/reset-verify"
-         style="background:#9B1C1C;color:#fff;padding:12px 20px;border-radius:10px;text-decoration:none">Reset password</a></p>
-   <p>Didn't ask for this? Ignore this email; your password stays the same. Help: +91 XXXXX XXXXX.</p>
-   ```
-   Replace `+91 XXXXX XXXXX` with your support number (the same as `NEXT_PUBLIC_SUPPORT_PHONE`).
-5. **Authentication → URL Configuration:** set **Site URL** to your domain and add `https://YOUR-DOMAIN/auth/confirm` (and `http://localhost:3000/auth/confirm` for development) to **Redirect URLs**.
+   This installs the six designs in `supabase/templates/` (password reset, invite, magic link, confirm email, change email, re-authentication) with subjects like *"Your Crackers.org.in password reset code"*, your support number in the footer, the SMTP sender from step 3, and the redirect URLs from step 5. To do it by hand instead, paste each `.html` file into **Authentication → Email Templates** with the subject from `subjects.json`.
+   Every email has a **6-digit code** and a **button**. People can type the code on the page they came from (it works on any phone or computer); the button opens a page with *Continue*, so email apps that pre-open links can't use it up.
+5. **Authentication → URL Configuration:** set **Site URL** to `https://crackers.org.in` (email buttons use it) and add `https://crackers.org.in/**` and `http://localhost:3000/**` to **Redirect URLs** (`npm run email:push` adds them).
 6. **Authentication → Sessions:** keep refresh tokens long-lived (the defaults are fine). Leave **"Single session per user"** and **inactivity timeouts** off, so people stay signed in on their phone.
 7. **Authentication → Providers → Email → Password security:** enable **leaked password protection** if your plan allows it (the app already blocks common passwords and requires 8+ characters).
 8. **Admin → Settings** on the site: enter the bank details (account number twice) and check the bulk minimum (default ₹5,00,000) **before** accepting bulk orders.
@@ -146,12 +146,37 @@ Every status change queues a message in the `notifications` table.
 ### PWA
 `src/app/manifest.ts` + `public/sw.js`: installable from Chrome ("Add to Home screen"). Replace the icons in `public/icons/` with your logo.
 
+### Admin panel
+- **Owner vs staff.** Owners see everything. Staff handle payments, orders, tracking, refunds, seller and bulk approvals. Settings, payouts, admins, the activity log and CSV exports are owner-only, enforced in the database too.
+- **Dashboard (`/admin`):** a "Needs action" list (payments to verify, approvals, late dispatches, parcels not collected, refunds owed, unpaid orders, unsent WhatsApps), today's numbers, season totals, top shops and products, and one search box for order no. / phone / shop ID / BLK / LR / name.
+- **Sellers:** *+ Add seller* creates an approved shop with a mobile (OTP) login, plus an email invite if you give an email. Approving needs the 4-item checklist; rejecting and suspending use preset reasons. The seller is told on WhatsApp either way. Each seller has a page with sales, average dispatch time, late dispatches, commission and payouts.
+- **Order tracking (`/admin/tracking`):** Paid → Packed → Dispatched → Delivered, with late cards in red, *Nudge shop* (WhatsApp) and *Call shop*. "Late" thresholds are in Settings.
+- **Payments (`/admin/payments`):** an inbox. List on the left, the selected payment on the right with the big amount, UTR (grouped in 4s, *Copy*), screenshot with zoom, customer, shops, and two checks to tick before **Confirm**. Confirming removes the row instantly, shows a toast and opens the next payment. Reject uses preset reasons. Keyboard: `J`/`K` move, `C` confirm, `R` reject, `/` search. On phones, tap a payment for a full-screen view with a fixed Confirm bar.
+  - **Match bank statement:** load your bank's CSV statement. Each payment is marked *In statement* (UTR and amount found), *Amount differs* or *Not in statement*, and matched ones are pre-ticked. The file is read in your browser only and never uploaded.
+  - **Select several → Confirm N:** bulk confirm with a final check. Any payment not matched in the statement must be acknowledged first. One by one remains the default.
+  - **Live:** new payments show a "N new payments" pill; payments another admin handles disappear with a notice.
+  - Duplicate-UTR warning, waiting-time colours (green < 2 h, amber < 6 h, red), tabs for *To verify / Not paid yet / Confirmed today*, UPI / bank filter, *Send reminder* for unpaid orders.
+- **Refunds:** when a shop cancels after payment, the amount appears in *Refunds owed*. Send the money back, then *Mark refunded* with the reference, and the customer is told.
+- **Invoices:** issued by **crackers.org.in** (name, GSTIN, address from *Admin → Settings → Invoice details*), one per shop part of an order, numbered `CRK/<FY>/00001` across the whole site. They're issued automatically when a payment is confirmed. The shop appears only by its shop ID, so customers never see seller business details. The link goes in the WhatsApp, and buyer, seller and admins can open and print it. **The layout is a sample design** (`src/app/invoice/[id]/page.tsx`, assumes 18% GST included in prices).
+- **Payouts (owner, weekly):** a shop's part becomes payable only once it's **delivered** (the customer's pickup OTP was entered). *Create this week's payouts* makes one payout per shop (sales − commission). Transfer the money, then *Mark paid* with the UTR, and the seller gets a WhatsApp. Commission is a default in Settings with optional per-shop rates, fixed on each order when it's placed. Sellers see their payouts at *Seller panel → Payouts* and add their bank account in *Shop settings*.
+- **CSV exports:** orders, payments, invoices, payouts and refunds by date range.
+- **Everywhere:** `Ctrl K` (or `/`) quick search for orders, phones, UTRs, shops, BLK and LR numbers, and pages. Proper confirm dialogs (bottom sheets on phones) instead of browser pop-ups, toasts after every action, placeholder layouts while pages load, and menu badges that load in the background so pages appear straight away. Shared pieces live in `src/components/admin/kit.tsx`, `src/components/Feedback.tsx` and `src/components/admin/client.tsx`.
+- **Account security:**
+  - **Passwords:** first-time sellers set theirs from the invite email (button or code) and go straight to their dashboard. *Forgot password* and *Change password* (dashboard menu) email a 6-digit code; typing it, or tapping the email's button, opens the new-password form. Only a browser that verified the email link or code in the last hour can set a password. To also require a code on the registered mobile for seller, admin and bulk-buyer resets, set `RESET_PHONE_CHECK=true` (needs `OTP_SENDER`).
+  - Nobody can change their own mobile. Admins change a shop's mobile on the seller page; the old number gets a WhatsApp.
+  - Sellers can't edit their payout bank account or UPI. They *request a change* in *Shop settings*; their registered WhatsApp is alerted, and an **owner** approves it in *Sellers → Payout accounts to verify* after calling the shop on its registered number. Payouts keep going to the old account until then.
+- **Seller can't log in?** Open the seller in *Admin → Sellers*. The **Login** box shows the login email and mobile, and when they last logged in. **Email a login code** sends a fresh code; **Send setup link on WhatsApp** sends a one-time link to the shop's registered number. New sellers can also use *Seller login → New seller? Set up your password*.
+- **Daily summary:** `vercel.json` calls `/api/cron/daily-summary` at 8:00 IST. Every owner with a mobile on their profile gets yesterday's sales and what's waiting. Set `CRON_SECRET` in Vercel.
+
 ## Things to change before launch
 - **Wording:** `src/lib/copy.ts` holds "Send enquiry" etc. Change it once your lawyer confirms the model (platform sale vs. enquiry to the seller).
 - **Who collects money:** today the customer pays the platform UPI (`NEXT_PUBLIC_UPI_ID`). To pay sellers directly instead, show each sub-order with the seller's `upi_id` in `PaymentPanel.tsx` and let sellers confirm payment.
 - **Legal pages:** `src/app/(shop)/[info]/page.tsx` has placeholder Terms and Privacy text.
 - **Logo:** search for `LOGO` placeholders in `Header.tsx` and `PanelShell.tsx`.
 - **Bank details:** fill in *Admin → Settings* before accepting bulk orders.
+- **Invoice details:** fill in your GSTIN and address in *Admin → Settings → Invoice details* before confirming the first payment.
+- **Invoice design:** replace the sample layout in `src/app/invoice/[id]/page.tsx` (GST rate, wording, logo) once your accountant confirms the format.
+- **Commission:** set the default in *Admin → Settings* before the first orders (it's fixed on each order when placed).
 - **Blocked areas:** review *Admin → PIN code / state blocks* each season; local rules change every year.
 
 ## Project map

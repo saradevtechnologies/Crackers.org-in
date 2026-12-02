@@ -4,8 +4,11 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getLang } from '@/lib/i18n';
 import { t } from '@/lib/copy';
-import { clear, record, usage } from '@/lib/rate-limit';
+import { clear, clientIp, limit, record, usage } from '@/lib/rate-limit';
+import { emailHasLogin } from '@/lib/account-lookup';
 import { EMAIL_RE } from '@/lib/validate';
+import { homeFor } from '@/lib/auth';
+import type { Profile } from '@/lib/types';
 
 const MAX_FAILS = 5;
 const LOCK_SEC = 15 * 60;
@@ -25,10 +28,11 @@ export async function passwordLogin(emailRaw: string, password: string, kind: 's
   if (u.count >= MAX_FAILS) return { error: t('pw.locked', lang) };
 
   const supabase = createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (!error) {
     await clear(key);
-    return { ok: true };
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
+    return { ok: true, home: homeFor(profile as { role: Profile['role'] } | null) };
   }
 
   if (error.status === 429) return { error: t('pw.locked', lang) };
@@ -40,6 +44,9 @@ export async function passwordLogin(emailRaw: string, password: string, kind: 's
     const pending = await pendingApplicationNo(email);
     if (pending) return { error: t('pw.pendingApp', lang, { no: pending }) };
   }
+  // Tell people when the email has no login at all (limited per IP so it can't be used to test lists of emails).
+  const rl = await limit([{ key: `nouser_ip:${clientIp()}`, max: 30, windowSec: 3600 }]);
+  if (rl.ok && !(await emailHasLogin(email).catch(() => true))) return { error: t('auth.noUser', lang) };
   return { error: t('pw.wrong', lang) };
 }
 

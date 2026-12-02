@@ -7,7 +7,12 @@ import { flushWhatsappQueue } from '@/lib/whatsapp';
 import type { SellerStatus } from '@/lib/types';
 import { getSession } from '@/lib/auth';
 import { approveApplication, resendInvite } from '@/lib/bulk';
+import { createSellerByAdmin, normaliseSellerField, sellerFieldTaken, type SellerUniqueField } from '@/lib/sellers-admin';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { inr } from '@/lib/format';
 import { safeHref } from '@/lib/hero';
+import { limit } from '@/lib/rate-limit';
+import { siteUrl } from '@/lib/bulk';
 
 async function rpc(fn: string, args: Record<string, unknown>, paths: string[]) {
   const supabase = createClient();
@@ -199,4 +204,263 @@ export async function moveHeroSlide(id: string, dir: -1 | 1) {
   if (failed?.error) return { error: errMsg(failed.error) };
   heroRevalidate();
   return { ok: true };
+}
+
+// ---------- Sellers (admin-created) ----------
+
+/** Removes every file in a login's folder of a storage bucket (licences, product photos). */
+async function removeUserFolder(bucket: string, userId: string) {
+  const store = createAdminClient().storage.from(bucket);
+  const { data } = await store.list(userId, { limit: 1000 });
+  const paths = (data ?? []).filter((f) => f.name).map((f) => `${userId}/${f.name}`);
+  if (paths.length) await store.remove(paths);
+}
+
+/**
+ * Owners: delete a seller completely (meant for test shops). The database refuses shops with orders,
+ * invoices or payouts. Removes the shop, its products, its files and, unless it's also an admin's
+ * login or a customer's with orders, the login itself, so the email and mobile can be used again.
+ */
+export async function deleteSellerCompletely(sellerId: string, confirm: string) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc('admin_delete_seller', { p_seller_id: sellerId, p_confirm: confirm });
+  if (error) return { error: errMsg(error) };
+  const r = data as { user_id: string; remove_login: boolean; shop_id: string };
+
+  // Files first, then the login (deleting the login also removes its profile).
+  await Promise.all([removeUserFolder('licences', r.user_id), removeUserFolder('product-images', r.user_id)]).catch(() => null);
+  if (r.remove_login) {
+    const { error: dErr } = await createAdminClient().auth.admin.deleteUser(r.user_id);
+    if (dErr) {
+      revalidatePath('/admin', 'layout');
+      return { error: `Shop ${r.shop_id} was deleted, but its login could not be removed: ${dErr.message}` };
+    }
+  }
+  revalidatePath('/admin', 'layout');
+  return { ok: true as const, shopId: r.shop_id };
+}
+
+/** Live check on the Add seller form: is this email / mobile / GSTIN / licence number already used by a shop? */
+export async function checkSellerField(field: SellerUniqueField, value: string) {
+  if (!(await adminId())) return { error: null };
+  if (!['email', 'mobile', 'gst_number', 'licence_number'].includes(field)) return { error: null };
+  const v = normaliseSellerField(field, String(value ?? '').slice(0, 200));
+  try {
+    return { error: await sellerFieldTaken(field, v) };
+  } catch {
+    return { error: null };
+  }
+}
+
+export async function addSeller(form: FormData) {
+  const me = await adminId();
+  if (!me) return { error: 'Not allowed.' };
+  const g = (k: string) => String(form.get(k) ?? '');
+  const file = form.get('licence');
+  const r = await createSellerByAdmin(
+    {
+      company_name: g('company_name'),
+      owner_name: g('owner_name'),
+      mobile: g('mobile'),
+      email: g('email'),
+      gst_number: g('gst_number'),
+      address: g('address'),
+      licence_number: g('licence_number'),
+      licence_expiry: g('licence_expiry'),
+      min_order: g('min_order'),
+      upi_id: g('upi_id'),
+    },
+    file instanceof File ? file : null,
+  );
+  if ('error' in r) return { error: r.error };
+  await createClient().rpc('log_activity', {
+    p_action: 'seller.create',
+    p_target_type: 'seller',
+    p_target_id: r.sellerId,
+    p_details: { shop_id: r.shopId, invited: r.invited },
+  });
+  revalidatePath('/admin', 'layout');
+  return { ok: true, sellerId: r.sellerId, shopId: r.shopId, invited: r.invited };
+}
+
+export async function setSellerCommission(sellerId: string, percent: string) {
+  const p = percent.trim() === '' ? null : Number(percent);
+  if (p !== null && !(p >= 0 && p <= 100)) return { error: 'Enter a commission from 0 to 100, or leave it empty for the default.' };
+  return rpc('admin_set_seller_commission', { p_seller_id: sellerId, p_percent: p }, ['/admin/sellers']);
+}
+
+/** WhatsApp reminder to a shop about one late order part. */
+export async function nudgeShop(subOrderId: string) {
+  const me = await adminId();
+  if (!me) return { error: 'Not allowed.' };
+  const supabase = createClient();
+  const { data: s } = await supabase
+    .from('sub_orders')
+    .select('id, status, shop_id, seller_id, orders!inner(order_no)')
+    .eq('id', subOrderId)
+    .maybeSingle();
+  if (!s) return { error: 'Order not found.' };
+  const { data: seller } = await supabase.from('sellers').select('contact_phone, company_name').eq('id', s.seller_id).single();
+  const orderNo = (s.orders as unknown as { order_no: string }).order_no;
+  const text =
+    s.status === 'dispatched'
+      ? `order ${orderNo} is still not collected. Please check with the transport office and update the delivery.`
+      : `order ${orderNo} is paid and waiting. Please pack and dispatch it today, and add the LR number in your seller panel.`;
+  const admin = createAdminClient();
+  await admin.rpc('queue_message', { p_phone: seller?.contact_phone, p_name: seller?.company_name, p_text: text });
+  await supabase.rpc('log_activity', { p_action: 'shop.nudge', p_target_type: 'sub_order', p_target_id: subOrderId });
+  await flushWhatsappQueue();
+  revalidatePath('/admin', 'layout');
+  return { ok: true };
+}
+
+/** WhatsApp reminder to a customer who placed an order but hasn't paid. */
+export async function remindUnpaid(orderId: string) {
+  const me = await adminId();
+  if (!me) return { error: 'Not allowed.' };
+  const supabase = createClient();
+  const { data: o } = await supabase.from('orders').select('id, order_no, total, status').eq('id', orderId).maybeSingle();
+  if (!o || o.status !== 'payment_pending') return { error: 'This order is not waiting for payment.' };
+  const site = (process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/$/, '');
+  await createAdminClient().rpc('queue_notification', {
+    p_order_id: o.id,
+    p_text: `is waiting for payment of ${inr(o.total)}. Pay and enter the UTR here: ${site}/orders/${o.id}`,
+  });
+  await supabase.rpc('log_activity', { p_action: 'payment.remind', p_target_type: 'order', p_target_id: orderId });
+  await flushWhatsappQueue();
+  revalidatePath('/admin/payments');
+  return { ok: true };
+}
+
+export async function markRefunded(id: string, reference: string) {
+  if (!reference.trim()) return { error: 'Enter the refund UTR or reference.' };
+  return rpc('admin_mark_refunded', { p_id: id, p_reference: reference.trim() }, ['/admin']);
+}
+
+// ---------- Payouts (owner only; also enforced in the database) ----------
+
+export async function createPayouts() {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc('admin_create_payouts', { p_until: new Date().toISOString() });
+  if (error) return { error: errMsg(error) };
+  revalidatePath('/admin/payouts');
+  return { ok: true, count: data as number };
+}
+
+export async function markPayoutPaid(id: string, utr: string) {
+  if (!utr.trim()) return { error: 'Enter the UTR / reference of your transfer.' };
+  return rpc('admin_mark_payout_paid', { p_id: id, p_utr: utr.trim() }, ['/admin/payouts']);
+}
+
+export async function deletePayout(id: string) {
+  return rpc('admin_delete_payout', { p_id: id }, ['/admin/payouts']);
+}
+
+// ---------- Payments inbox ----------
+
+/** Bulk confirm: each order is confirmed separately, so one failure never blocks the others. */
+export async function confirmPayments(ids: string[]) {
+  const me = await adminId();
+  if (!me) return { done: [] as string[], failed: ids.map((id) => ({ id, error: 'Not allowed.' })) };
+  const supabase = createClient();
+  const done: string[] = [];
+  const failed: { id: string; error: string }[] = [];
+  for (const id of ids.slice(0, 100)) {
+    const { error } = await supabase.rpc('admin_confirm_payment', { p_order_id: id });
+    if (error) failed.push({ id, error: errMsg(error) });
+    else done.push(id);
+  }
+  await flushWhatsappQueue();
+  revalidatePath('/admin', 'layout');
+  return { done, failed };
+}
+
+/** Short-lived link to a payment screenshot / receipt, fetched only when the admin opens that payment. */
+export async function getProofUrl(orderId: string) {
+  const supabase = createClient();
+  const { data: o } = await supabase.from('orders').select('proof_path').eq('id', orderId).maybeSingle();
+  if (!o?.proof_path) return null;
+  const { data } = await supabase.storage.from('payment-proofs').createSignedUrl(o.proof_path, 900);
+  return data?.signedUrl ?? null;
+}
+
+// ---------- Seller login help ----------
+
+async function sellerLoginTarget(sellerId: string) {
+  const me = await adminId();
+  if (!me) return { error: 'Not allowed.' } as const;
+  const admin = createAdminClient();
+  const { data: s } = await admin.from('sellers').select('id, user_id, shop_id, company_name, contact_phone').eq('id', sellerId).maybeSingle();
+  if (!s) return { error: 'Seller not found.' } as const;
+  const { data: u } = await admin.auth.admin.getUserById(s.user_id as string);
+  const email = u.user?.email ?? null;
+  if (!email) return { error: 'This seller has no email login. They log in with their mobile number (OTP).' } as const;
+  const rl = await limit([{ key: `seller_login_help:${s.id}`, max: 5, windowSec: 3600 }]);
+  if (!rl.ok) return { error: 'Sent several times in the last hour. Ask the seller to check spam, or try later.' } as const;
+  return { admin, s, email } as const;
+}
+
+/** Emails the seller a fresh code + button to set a password. Replaces any older email. */
+export async function emailSellerLoginCode(sellerId: string) {
+  const r = await sellerLoginTarget(sellerId);
+  if ('error' in r) return { error: r.error };
+  const { error } = await r.admin.auth.resetPasswordForEmail(r.email, { redirectTo: `${siteUrl()}/auth/confirm` });
+  if (error) return { error: `The email could not be sent: ${error.message}. Check SMTP in Supabase.` };
+  await createClient().rpc('log_activity', { p_action: 'seller.login_email', p_target_type: 'seller', p_target_id: r.s.id });
+  return { ok: true };
+}
+
+/**
+ * Sends a one-time "set your password" link to the seller's registered WhatsApp number.
+ * Useful when emails land in spam. The link works once, for 1 hour, and cancels older email links.
+ */
+export async function whatsappSellerSetupLink(sellerId: string) {
+  const r = await sellerLoginTarget(sellerId);
+  if ('error' in r) return { error: r.error };
+  if (!r.s.contact_phone) return { error: 'This shop has no mobile number.' };
+  const { data, error } = await r.admin.auth.admin.generateLink({ type: 'recovery', email: r.email });
+  const hashed = data?.properties?.hashed_token;
+  if (error || !hashed) return { error: 'Could not create the link. Try again.' };
+  const link = `${siteUrl()}/auth/confirm?token_hash=${encodeURIComponent(hashed)}&type=recovery`;
+  await r.admin.rpc('queue_message', {
+    p_phone: r.s.contact_phone,
+    p_name: r.s.company_name,
+    p_text: `set your crackers.org.in password for Shop ${r.s.shop_id} here (works once, for 1 hour): ${link}`,
+  });
+  await createClient().rpc('log_activity', { p_action: 'seller.login_whatsapp', p_target_type: 'seller', p_target_id: r.s.id });
+  await flushWhatsappQueue();
+  return { ok: true };
+}
+
+// ---------- Payout account changes and shop phone ----------
+
+/** Owner only (checked in the database). Approving copies the new account onto the shop. */
+export async function decidePayoutChange(id: string, approve: boolean, note: string) {
+  return rpc('admin_decide_payout_change', { p_id: id, p_approve: approve, p_note: note || null }, ['/admin']);
+}
+
+/**
+ * Admin changes a shop's mobile everywhere: WhatsApp alerts, the mobile login (OTP) and the number
+ * that gets password-reset codes. The old number is told on WhatsApp.
+ */
+export async function setSellerPhone(sellerId: string, phone: string) {
+  const me = await adminId();
+  if (!me) return { error: 'Not allowed.' };
+  const supabase = createClient();
+  const { error } = await supabase.rpc('admin_set_seller_phone', { p_seller_id: sellerId, p_phone: phone });
+  if (error) return { error: errMsg(error) };
+  const admin = createAdminClient();
+  const { data: s } = await admin.from('sellers').select('user_id, contact_phone').eq('id', sellerId).single();
+  let warning: string | undefined;
+  if (s) {
+    await admin.from('profiles').update({ phone: s.contact_phone }).eq('id', s.user_id);
+    const { error: aErr } = await admin.auth.admin.updateUserById(s.user_id as string, {
+      phone: String(s.contact_phone).replace(/^\+/, ''),
+      phone_confirm: true,
+    });
+    if (aErr) warning = 'WhatsApp number changed, but the mobile login could not be moved (another login already uses that number).';
+  }
+  await flushWhatsappQueue();
+  revalidatePath('/admin', 'layout');
+  return warning ? { error: warning } : { ok: true };
 }

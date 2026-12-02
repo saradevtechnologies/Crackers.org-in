@@ -29,6 +29,8 @@ const config: Config = {
         bump: { '0%': { transform: 'scale(1)' }, '40%': { transform: 'scale(1.35)' }, '100%': { transform: 'scale(1)' } },
         twinkle: { '0%,100%': { opacity: '.35', transform: 'scale(.85)' }, '50%': { opacity: '1', transform: 'scale(1.1)' } },
         marquee: { from: { transform: 'translateX(0)' }, to: { transform: 'translateX(-50%)' } },
+        sheet: { from: { transform: 'translateY(100%)' }, to: { transform: 'none' } },
+        'slide-in': { from: { transform: 'translateX(12px)', opacity: '0' }, to: { transform: 'none', opacity: '1' } },
         pop: { '0%': { transform: 'scale(.6)', opacity: '0' }, '60%': { transform: 'scale(1.12)', opacity: '1' }, '100%': { transform: 'scale(1)' } },
       },
       animation: {
@@ -41,6 +43,8 @@ const config: Config = {
         'spin-slow': 'spin 2.2s linear infinite',
         marquee: 'marquee 28s linear infinite',
         pop: 'pop .35s cubic-bezier(.3,1.6,.5,1) both',
+        sheet: 'sheet .28s cubic-bezier(.2,.8,.2,1) both',
+        'slide-in': 'slide-in .22s ease-out both',
       },
     },
   },

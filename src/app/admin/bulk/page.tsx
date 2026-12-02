@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import type { BulkApplication, BulkStatus } from '@/lib/types';
-import { Badge, Empty, PageTitle } from '@/components/ui';
+import { Badge, Empty } from '@/components/ui';
+import { PageHeader, Tabs } from '@/components/admin/kit';
 import { dateTime } from '@/lib/format';
 import { documentLinks, todayIST } from '@/lib/bulk';
 import { BulkActions } from './BulkActions';
@@ -37,28 +38,15 @@ export default async function AdminBulk({ searchParams }: { searchParams: { tab?
 
   return (
     <div className="max-w-4xl">
-      <PageTitle title="Bulk buyers" sub="Licensed shop owners applying for bulk prices. Check the licence copy, expiry and GSTIN before approving." />
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
-        {TABS.map((x, i) => (
-          <Link
-            key={x.key}
-            href={`/admin/bulk?tab=${x.key}`}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${
-              x.key === tab ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white text-navy hover:text-navy'
-            }`}
-          >
-            {x.label}
-            {!!counts[i].count && <span className="rounded-full bg-gold px-1.5 text-xs text-gold-text">{counts[i].count}</span>}
-          </Link>
-        ))}
-      </div>
+      <PageHeader title="Bulk buyers" icon="users" sub="Licensed shop owners applying for bulk prices. Check the licence copy, expiry and GSTIN before approving." />
+      <Tabs items={TABS.map((x, i) => ({ href: `/admin/bulk?tab=${x.key}`, label: x.label, count: counts[i].count ?? 0, active: x.key === tab }))} />
 
       {apps.length ? (
         <div className="flex flex-col gap-3">
           {apps.map((a) => {
             const expired = a.licence_expiry < today;
             return (
-              <div key={a.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4 text-sm">
+              <div key={a.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 text-sm shadow-soft">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="text-base font-semibold">

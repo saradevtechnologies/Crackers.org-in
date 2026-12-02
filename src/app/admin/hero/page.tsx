@@ -1,5 +1,6 @@
+import { PageHeader } from '@/components/admin/kit';
 import { requireAdmin } from '@/lib/auth';
-import { PageTitle } from '@/components/ui';
+
 import type { HeroSlide } from '@/lib/hero';
 import { SlideList } from './SlideList';
 
@@ -8,7 +9,7 @@ export default async function AdminHero() {
   const { data, error } = await supabase.from('hero_slides').select('*').order('sort').order('created_at');
   return (
     <div className="max-w-4xl">
-      <PageTitle
+      <PageHeader icon="slides"
         title="Home page hero slides"
         sub="The banner at the top of the home page. The first slide shows for 3 seconds, then the slides rotate every 5 seconds."
       />

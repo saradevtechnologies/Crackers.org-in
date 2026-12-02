@@ -1,9 +1,5 @@
-import { FestiveSpinner } from '@/components/Loading';
+import { PageSkeleton } from '@/components/admin/kit';
 
 export default function Loading() {
-  return (
-    <div className="flex min-h-[50vh] animate-fade-in items-center justify-center">
-      <FestiveSpinner label="Loading…" />
-    </div>
-  );
+  return <PageSkeleton rows={5} />;
 }

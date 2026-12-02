@@ -1,16 +1,27 @@
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import type { Seller, SellerStatus } from '@/lib/types';
-import { Badge, Empty, PageTitle } from '@/components/ui';
-import { ActionButton } from '@/components/ActionButton';
-import { setSellerStatus } from '../actions';
+import { Badge, Empty } from '@/components/ui';
+import { PageHeader, Tabs } from '@/components/admin/kit';
+import { SellerReview } from './SellerReview';
 
-const TABS: SellerStatus[] = ['pending', 'approved', 'suspended', 'rejected'];
+const TABS: { key: SellerStatus; label: string }[] = [
+  { key: 'pending', label: 'Waiting for approval' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'suspended', label: 'Suspended' },
+  { key: 'rejected', label: 'Rejected' },
+];
 
-export default async function AdminSellers({ searchParams }: { searchParams: { tab?: string } }) {
+export const metadata = { title: 'Sellers' };
+
+export default async function AdminSellers({ searchParams }: { searchParams: { tab?: string; deleted?: string } }) {
   const { supabase } = await requireAdmin();
-  const tab = (TABS as string[]).includes(searchParams.tab ?? '') ? (searchParams.tab as SellerStatus) : 'pending';
-  const { data } = await supabase.from('sellers').select('*').eq('status', tab).order('created_at');
+  const tab = TABS.find((t) => t.key === searchParams.tab)?.key ?? 'pending';
+  const [{ count: payoutReqs }, { data }, ...counts] = await Promise.all([
+    supabase.from('payout_account_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase.from('sellers').select('*').eq('status', tab).order('created_at', { ascending: tab === 'pending' }),
+    ...TABS.map((t) => supabase.from('sellers').select('id', { count: 'exact', head: true }).eq('status', t.key)),
+  ]);
   const sellers = (data ?? []) as Seller[];
   const links = new Map<string, string>();
   await Promise.all(
@@ -21,66 +32,90 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
         if (u) links.set(s.id, u.signedUrl);
       }),
   );
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
 
   return (
-    <div>
-      <PageTitle title="Seller approvals" sub="Check the licence copy, licence number, expiry and GST before approving." />
-      <div className="mb-4 flex gap-2 overflow-x-auto">
-        {TABS.map((t) => (
-          <Link
-            key={t}
-            href={`/admin/sellers?tab=${t}`}
-            className={`rounded-full border px-3 py-1.5 text-sm capitalize ${
-              t === tab ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white text-navy hover:text-navy'
-            }`}
-          >
-            {t}
+    <div className="max-w-4xl">
+      <PageHeader
+        title="Sellers"
+        icon="store"
+        sub="Check the licence copy, licence number, expiry and GST before approving. The seller is told on WhatsApp either way."
+        actions={
+          <Link href="/admin/sellers/new" className="btn-primary">
+            + Add seller
           </Link>
-        ))}
-      </div>
+        }
+      />
+      {searchParams.deleted && (
+        <p className="mb-4 rounded-xl bg-leaf-light px-4 py-3 text-sm text-leaf-dark">
+          ✓ Shop {searchParams.deleted.replace(/[^\w-]/g, '').slice(0, 20)} was deleted.
+        </p>
+      )}
+      {!!payoutReqs && (
+        <Link href="/admin/sellers/payout-accounts" className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-gold/50 bg-gold-light px-4 py-3 text-sm font-medium text-gold-text">
+          <span>{payoutReqs} payout account change{payoutReqs > 1 ? 's' : ''} waiting for verification</span>
+          <span aria-hidden="true">→</span>
+        </Link>
+      )}
+      <Tabs items={TABS.map((t, i) => ({ href: `/admin/sellers?tab=${t.key}`, label: t.label, count: counts[i].count ?? 0, active: t.key === tab }))} />
       {sellers.length ? (
         <div className="flex flex-col gap-3">
           {sellers.map((s) => {
-            const expired = s.licence_expiry && new Date(s.licence_expiry) < new Date();
+            const expired = !!s.licence_expiry && s.licence_expiry < today;
+            const expiring = !expired && !!s.licence_expiry && s.licence_expiry <= soon;
             return (
-              <div key={s.id} className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-line bg-white p-4 text-sm">
-                <div className="flex flex-col gap-1">
-                  <p className="text-base font-semibold">
-                    {s.company_name} <span className="font-normal text-muted">· Shop {s.shop_id}</span>
-                  </p>
-                  <p>
-                    GST {s.gst_number} · {s.contact_phone} · {s.email}
-                  </p>
-                  <p className="text-[#4A4238]">{s.address}</p>
-                  <p>
-                    Licence {s.licence_number} · valid until{' '}
-                    <span className={expired ? 'font-medium text-maroon' : ''}>{s.licence_expiry ?? '—'}</span>
-                    {expired && <Badge tone="red">Expired</Badge>}
-                  </p>
-                  {links.get(s.id) && (
-                    <a href={links.get(s.id)} target="_blank" rel="noreferrer" className="font-medium">
-                      View licence copy
-                    </a>
-                  )}
-                  {s.admin_note && <p className="text-muted">Note: {s.admin_note}</p>}
+              <div key={s.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 text-sm shadow-soft">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <Link href={`/admin/sellers/${s.id}`} className="text-base font-semibold">
+                      {s.company_name}
+                    </Link>{' '}
+                    <span className="text-muted">· Shop {s.shop_id}</span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {expired && <Badge tone="red">Licence expired</Badge>}
+                    {expiring && <Badge tone="gold">Licence expires {s.licence_expiry}</Badge>}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {s.status !== 'approved' && (
-                    <ActionButton action={setSellerStatus.bind(null, s.id, 'approved')} label="Approve" className="btn-green" confirm={`Approve ${s.company_name}?`} />
+                <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[120px_1fr]">
+                  {(
+                    [
+                      ['GSTIN', s.gst_number],
+                      ['Phone', s.contact_phone],
+                      ['Email', s.email || '—'],
+                      ['Address', s.address],
+                      ['Licence', `${s.licence_number} · valid until ${s.licence_expiry ?? '—'}`],
+                    ] as const
+                  ).map(([k, v]) => (
+                    <div key={k} className="contents">
+                      <dt className="text-muted">{k}</dt>
+                      <dd className="break-words font-medium">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div className="flex flex-wrap items-center gap-3">
+                  {links.get(s.id) ? (
+                    <a href={links.get(s.id)} target="_blank" rel="noreferrer" className="btn-ghost min-h-[40px]">
+                      📄 View licence copy
+                    </a>
+                  ) : (
+                    <span className="text-muted">No licence copy uploaded</span>
                   )}
-                  {s.status === 'pending' && (
-                    <ActionButton action={setSellerStatus.bind(null, s.id, 'rejected')} label="Reject" className="btn-outline" askReason="Reason" />
-                  )}
-                  {s.status === 'approved' && (
-                    <ActionButton action={setSellerStatus.bind(null, s.id, 'suspended')} label="Suspend" className="btn-outline" askReason="Reason" />
-                  )}
+                  <Link href={`/admin/sellers/${s.id}`} className="font-medium">
+                    Seller details →
+                  </Link>
+                </div>
+                {s.admin_note && <p className="rounded-lg bg-cream px-3 py-2 text-muted">Note: {s.admin_note}</p>}
+                <div className="border-t border-line pt-3">
+                  <SellerReview id={s.id} status={s.status} name={s.company_name} expired={expired} />
                 </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <Empty title={`No ${tab} sellers`} />
+        <Empty title={`No ${TABS.find((t) => t.key === tab)!.label.toLowerCase()} sellers`} href="/admin/sellers/new" cta="Add a seller" />
       )}
     </div>
   );

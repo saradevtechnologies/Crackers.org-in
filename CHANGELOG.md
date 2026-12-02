@@ -1,5 +1,93 @@
 # Changelog
 
+## Unreleased — Password flows fixed
+
+Run `supabase/migrations/0009_delete_seller.sql` (it also removes the helper 0008 added).
+
+- Fixed "This link has expired" after invite links, reset links and typed codes. Supabase marks every email sign-in the same way ("otp"), so the app couldn't tell an invite or reset apart and refused the password form. The server now records the verification itself when it checks the link or code, tied to that browser session for an hour.
+- Typing the email code and then tapping the same email's button no longer says "expired".
+- Flows: invite → Create your password → dashboard; Forgot password → email code → new password → dashboard; Change password (dashboard menu, or seller Shop settings) → email code → new password → dashboard. After setting a password, sellers land on /seller and admins on /admin.
+- The mobile code on resets is now optional: `RESET_PHONE_CHECK=true` (needs `OTP_SENDER`).
+- Dialogs: typing in a dialog's text box no longer jumps focus to the Close button.
+- Delete seller: goes back to the sellers list after deleting; 0009 refreshes Supabase's API so the function is found straight away.
+
+## Unreleased — Seller onboarding and email fixes
+
+Run `supabase/migrations/0008_first_password.sql` after 0007, then `npm run email:push` (needs a Supabase access token with *project admin write*).
+
+- Seller invites open straight onto "Set your password": no Continue tap, no email code, no mobile code. A login that has never had a password (invited seller, mobile-only seller) also skips the mobile code when setting one up from a reset email. Changing an existing password still needs the mobile code for sellers, admins and bulk buyers.
+- Email login and Forgot password say "No user found." for emails with no login, and nothing is sent to them. Mobile login still signs up new customers.
+- Money inputs (minimum orders, MRP, prices, bulk price, bulk minimum) show Indian commas while typing and select the whole amount on click.
+- Add seller: minimum order starts at ₹5,000; email, mobile, GSTIN and licence number are checked against every existing shop as you type and again on save.
+- `email:push`: also sets the code length to 6 digits (Supabase's new-project default is 8), raises the email limit to 100 an hour (Supabase's built-in mailer allows 2), skips a placeholder support phone, and no longer crashes Node on Windows when it finishes.
+- Owners can delete a seller completely from the seller page (for test shops): shop, products, licence and photos, and the login, so the email and mobile can be reused. Type the shop ID to confirm. Refused for shops with orders, invoices or payouts. Run `supabase/migrations/0009_delete_seller.sql`.
+- Tests: `supabase/tests/0008_test.sql`, `supabase/tests/0009_test.sql`, `src/lib/money-input.test.ts`.
+
+## Unreleased — Account security
+
+Run `supabase/migrations/0007_account_security.sql` after 0006. Set `OTP_SENDER` (whatsapp or msg91) in production.
+
+- Password resets for sellers and admins now need a code on their registered mobile (bulk buyers already did). First-time seller/admin invites need it too. Seller/admin resets with no mobile on file are blocked until an admin adds one.
+- Nobody can change their own reset mobile (`profiles.phone` is no longer user-editable).
+- Shop mobile, UPI and payout bank account are no longer seller-editable. Bank/UPI changes are requests: the shop's WhatsApp is alerted, an owner approves after calling the shop, and payouts use the old account until then. New page *Sellers → Payout accounts to verify*, dashboard card and badge.
+- Admins can change a shop's mobile (seller page) and owners an admin's mobile (Admins page); the old number is told on WhatsApp. All logged in the activity log.
+- WhatsApp setup links sent by admins now also need the mobile code, so a link seen in the outbox is useless on its own.
+- Tests: `supabase/tests/0007_test.sql` (17 checks), `src/lib/phone-gate.test.ts` (6 tests).
+
+## Unreleased — Email login fixes
+
+- **Fixed:** reset and invite links showed "This link has expired" with Supabase's default emails (the login arrives after `#`, which the server never sees). `/auth/finish` now reads it in the browser.
+- **Codes instead of links:** *Forgot password* now emails a code and shows a box to type it, so it works on any device and isn't broken by email apps that pre-open links. `/auth/code` accepts codes from invite emails too.
+- Email buttons open `/auth/open` with a *Continue* button; the one-time token is only used on that tap.
+- Clearer "expired" page (why it happens, get a new code, or type a code). A 60-second resend timer, and "only the newest email works" shown everywhere.
+- **Seller login help** on the admin seller page: login status, *Email a login code*, *Send setup link on WhatsApp* (rate-limited and logged in the activity log).
+- Seller login page: *New seller? Set up your password*.
+- **Branded emails** in `supabase/templates/` and `npm run email:push` to install them with the `Crackers.org.in <sales@crackers.org.in>` sender.
+- Adding a seller whose login already existed no longer reports "invite sent" when the email failed.
+
+## Unreleased — Premium admin panel
+
+Run `supabase/migrations/0006_admin_speed_and_realtime.sql` after 0005.
+
+- **Payments inbox:** list + detail layout, large amount and grouped UTR with copy, inline screenshot with zoom, two-tick check before confirming, instant removal with auto-advance, preset reject reasons, keyboard shortcuts (J/K/C/R), full-screen sheet on phones, live updates (Supabase Realtime) and duplicate-UTR warnings.
+- **Bank statement matching** in the browser (CSV, never uploaded) with *In statement / Amount differs / Not in statement* tags and auto-ticked checks. Unit tests in `src/lib/statement-match.test.ts`.
+- **Bulk confirm** ("Select several") with a final review; unmatched payments must be acknowledged.
+- **Speed:** menu badges stream in after the page (no more 9 queries before every admin page), placeholder layouts instead of the full-screen spinner, actions update the screen instantly, screenshot links fetched only when opened, new indexes.
+- **Ctrl K quick search** on every admin page; the Search page uses the same engine (now also finds UTRs).
+- **New look** for both panels: grouped side menu with icons and current-page bar, slim top bar, phone bottom bar with live badges, page headers with summary strips, segmented tabs with counts, filter chips, status pills, stat cards, panels, empty states.
+- **Dialogs and toasts everywhere:** every confirm/reason prompt in the admin and seller panels uses an in-page dialog (bottom sheet on phones), never the browser's `confirm()`.
+- Redesigned: dashboard (greeting, "Needs action" cards, today, season card, top shops/products with bars), All orders (search, status/type chips, pagination, phone cards), order page (progress per shop, customer/payment panels, timeline), tracking board, sellers, bulk buyers, refunds, payouts, settings (sticky save bar), admins, activity, exports.
+
+## Unreleased — Invoices in our name, payouts after delivery
+
+Run `supabase/migrations/0005_invoice_issuer_and_payout_rule.sql` after 0004.
+
+- **Payouts** include a shop's order only after it is **delivered** (was: dispatched). Still created once a week by an owner.
+- **Invoices** are issued by **crackers.org.in**: business name, GSTIN, address, phone, email and number prefix come from *Admin → Settings → Invoice details*. One site-wide number per financial year (`CRK/2026-27/00001`). The supplying shop appears only by shop ID. Columns renamed: `seller_name/gstin/address` → `issuer_name/gstin/address`, plus `shop_id`.
+- Confirming a payment still asks first and can't be undone (as agreed).
+
+## Unreleased — Admin dashboard, payouts, invoices
+
+Run `supabase/migrations/0004_admin_tools.sql` after 0003. Existing admins become **owners**. Set `CRON_SECRET` in Vercel.
+
+### Added
+- Admins and sellers land on their panel after logging in.
+- **Owner / staff admins** (`profiles.admin_level`) and an **Admins** page to add admins by email or mobile, change access or remove it. The last owner can't be removed.
+- **Dashboard** "Needs action" list, today's numbers, season totals, top shops and products, plus a global **search** page.
+- **Add seller** (approved straight away; mobile OTP login plus an optional email invite, reusing existing logins), an approval checklist, preset reject/suspend reasons, WhatsApp to the seller on every status change, and a **seller detail** page.
+- **Order tracking board** with late flags, *Nudge shop* and *Call shop*.
+- Payments: duplicate-UTR warning and unpaid-order reminders.
+- **Refunds owed** (created automatically when a shop cancels after payment) with *Mark refunded*.
+- **Invoices** (sample design) issued on payment confirmation, per shop, numbered per shop and financial year. Linked from the customer, seller and admin order pages and from the WhatsApp message.
+- **Commission** (default plus per-shop rate, fixed per order) and **weekly seller payouts** with *Mark paid* + UTR. Sellers get a *Payouts* page and a payout bank account in *Shop settings*.
+- **Activity log** of admin actions; **CSV exports** (orders, payments, invoices, payouts, refunds).
+- **Daily WhatsApp summary** to owners at 8:00 IST (`/api/cron/daily-summary`, `vercel.json`).
+- Panel layout: grouped menu, current-page highlight, a folding menu and a bottom tab bar on phones.
+- 28 more SQL checks (`npm run test:sql`, 63 in total).
+
+### Changed
+- Settings are owner-only (also in RLS). `admin_confirm_payment`, `admin_reject_payment` and `admin_set_seller_status` now log the action and send WhatsApp messages.
+
 ## Unreleased — Bulk buyers, OTP login, safer password reset
 
 Run `supabase/migrations/0003_bulk_buyers_and_auth.sql` and follow **"Supabase dashboard setup for bulk buyers & OTP"** in the README before deploying.

@@ -170,6 +170,41 @@
   .stagger > *:nth-child(n + 9) { animation-delay: 320ms; }
 }
 
+/* ---------- Seller & admin panels: calm, crisp, fast to scan ---------- */
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .panel-ui {
+    @apply bg-[#F6F4EF];
+  }
+  .panel-ui h1,
+  .panel-ui h2,
+  .panel-ui h3 {
+    font-family: var(--font-sans), system-ui, sans-serif;
+    letter-spacing: -0.01em;
+  }
+  .panel-ui .table-wrap {
+    @apply rounded-2xl border-line shadow-soft;
+  }
+  .panel-ui .tbl th {
+    @apply bg-[#FBF8F2] text-[11px] font-semibold uppercase tracking-wider;
+  }
+  .panel-ui .tbl td {
+    @apply py-3;
+  }
+  .panel-ui .card-hover:hover {
+    @apply -translate-y-0.5;
+  }
+  /* UTRs and references in groups of 4: 4123 4567 8901 */
+  .ref {
+    @apply num font-mono tracking-wider;
+  }
+  .kbd {
+    @apply inline-flex min-w-[22px] items-center justify-center rounded-md border border-b-2 border-line bg-white px-1.5 font-mono text-[11px] font-semibold text-navy;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

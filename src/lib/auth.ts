@@ -24,7 +24,19 @@ export async function requireUser(next = '/') {
 export async function requireAdmin() {
   const s = await requireUser('/admin');
   if (s.profile.role !== 'admin') redirect('/');
+  return { ...s, isOwner: s.profile.admin_level === 'owner' };
+}
+
+/** Owner-only pages (settings, payouts, team, activity log, exports). Staff are sent to the dashboard. */
+export async function requireOwner() {
+  const s = await requireAdmin();
+  if (!s.isOwner) redirect('/admin?denied=1');
   return s;
+}
+
+/** Where someone should land after logging in when they weren't heading anywhere in particular. */
+export function homeFor(profile: Pick<Profile, 'role'> | null) {
+  return profile?.role === 'admin' ? '/admin' : profile?.role === 'seller' ? '/seller' : '/';
 }
 
 /** Returns the signed-in user's seller row (any status). Redirects if they have none. */

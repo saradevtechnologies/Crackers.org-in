@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react';
 import { ErrorNote, OkNote } from '@/components/ui';
+import { useConfirm, useToast } from '@/components/Feedback';
 import { ActionButton } from '@/components/ActionButton';
 import type { BulkStatus } from '@/lib/types';
 import { approveBulk, rejectBulk, resendBulkInvite, setBulkStatus } from '../actions';
@@ -15,6 +16,8 @@ export function BulkActions({ id, status, shop, expired }: { id: string; status:
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const ask = useConfirm();
+  const toast = useToast();
 
   const run = (fn: () => Promise<{ error?: string; ok?: boolean }>, okMsg: string) =>
     start(async () => {
@@ -22,7 +25,10 @@ export function BulkActions({ id, status, shop, expired }: { id: string; status:
       setOk(null);
       const r = await fn();
       if (r.error) setError(r.error);
-      else setOk(okMsg);
+      else {
+        setOk(okMsg);
+        toast(okMsg);
+      }
     });
 
   const reason = preset === 'other' ? other.trim() : preset;
@@ -35,8 +41,14 @@ export function BulkActions({ id, status, shop, expired }: { id: string; status:
             className="btn-green"
             disabled={pending || expired}
             title={expired ? 'Licence has expired' : undefined}
-            onClick={() => {
-              if (window.confirm(`Approve ${shop}? An invite email to set a password will be sent.`)) run(() => approveBulk(id), 'Approved. Invite sent.');
+            onClick={async () => {
+              const ok = await ask({
+                title: `Approve ${shop}?`,
+                body: <p>They get an email to set a password, and a WhatsApp. Bulk prices switch on as soon as they log in.</p>,
+                confirmLabel: 'Approve and send invite',
+                tone: 'success',
+              });
+              if (ok) run(() => approveBulk(id), 'Approved. Invite sent.');
             }}
           >
             {pending ? 'Working…' : 'Approve'}

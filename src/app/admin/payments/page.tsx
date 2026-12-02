@@ -1,123 +1,108 @@
-import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
-import { dateTime, inr } from '@/lib/format';
-import type { Order, SubOrder } from '@/lib/types';
-import { Empty, PageTitle } from '@/components/ui';
-import { ActionButton } from '@/components/ActionButton';
-import { confirmPayment, rejectPayment } from '../actions';
+import { age } from '@/lib/admin-data';
+import { inr } from '@/lib/format';
+import { Chips, PageHeader, Tabs } from '@/components/admin/kit';
+import { PaymentsInbox, type PayRow } from './PaymentsInbox';
+
+export const metadata = { title: 'Payments' };
+
+type TabKey = 'verify' | 'unpaid' | 'today';
+const STATUS: Record<TabKey, string> = { verify: 'payment_submitted', unpaid: 'payment_pending', today: 'confirmed' };
+
+function todayStartIST() {
+  const ist = new Date(Date.now() + 5.5 * 3600_000);
+  ist.setUTCHours(0, 0, 0, 0);
+  return new Date(ist.getTime() - 5.5 * 3600_000).toISOString();
+}
 
 export default async function AdminPayments({ searchParams }: { searchParams: { tab?: string; method?: string } }) {
   const { supabase } = await requireAdmin();
-  const tab = searchParams.tab === 'unpaid' ? 'payment_pending' : 'payment_submitted';
+  const tab: TabKey = searchParams.tab === 'unpaid' ? 'unpaid' : searchParams.tab === 'today' ? 'today' : 'verify';
   const method = searchParams.method === 'upi' || searchParams.method === 'bank_transfer' ? searchParams.method : null;
-  let query = supabase.from('orders').select('*, sub_orders(shop_id, subtotal)').eq('status', tab);
-  if (method) query = query.eq('payment_method', method);
-  const { data } = await query.order('payment_submitted_at', { ascending: true, nullsFirst: false }).limit(100);
+  const today = todayStartIST();
+  const head = { count: 'exact' as const, head: true };
+
+  let q = supabase
+    .from('orders')
+    .select('id, order_no, total, status, payment_method, utr, proof_path, ship_name, ship_phone, ship_city, ship_state, order_type, buyer_shop_name, buyer_gstin, created_at, payment_submitted_at, confirmed_at, sub_orders(shop_id, subtotal)')
+    .limit(200);
+  if (tab === 'today') q = q.in('status', ['confirmed', 'completed']).gte('confirmed_at', today).order('confirmed_at', { ascending: false });
+  else if (tab === 'unpaid') q = q.eq('status', 'payment_pending').order('created_at', { ascending: true });
+  else q = q.eq('status', STATUS.verify).order('payment_submitted_at', { ascending: true, nullsFirst: false });
+  if (method) q = q.eq('payment_method', method);
+
+  const [{ data }, verifyCount, unpaidCount, todayCount] = await Promise.all([
+    q,
+    supabase.from('orders').select('id', head).eq('status', 'payment_submitted'),
+    supabase.from('orders').select('id', head).eq('status', 'payment_pending'),
+    supabase.from('orders').select('id', head).in('status', ['confirmed', 'completed']).gte('confirmed_at', today),
+  ]);
+  type Raw = Omit<PayRow, 'shops' | 'hasProof' | 'dupOf'> & { proof_path: string | null; sub_orders: { shop_id: string; subtotal: number }[] };
+  const raw = (data ?? []) as unknown as Raw[];
+
+  // The same reference on more than one order is a warning sign (re-used screenshot, typo or fraud).
+  const refs = raw.map((o) => o.utr).filter((u): u is string => !!u);
+  const { data: same } = refs.length ? await supabase.from('orders').select('order_no, utr').in('utr', refs) : { data: [] };
+  const byRef = new Map<string, string[]>();
+  (same ?? []).forEach((r) => byRef.set(r.utr as string, [...(byRef.get(r.utr as string) ?? []), r.order_no as string]));
+
+  const rows: PayRow[] = raw.map(({ proof_path, sub_orders, ...o }) => ({
+    ...o,
+    total: Number(o.total),
+    hasProof: !!proof_path,
+    shops: (sub_orders ?? []).map((s) => ({ shop_id: s.shop_id, subtotal: Number(s.subtotal) })),
+    dupOf: o.utr ? (byRef.get(o.utr) ?? []).filter((n) => n !== o.order_no) : [],
+  }));
+
+  const total = rows.reduce((t, r) => t + r.total, 0);
+  const oldest = tab === 'verify' ? rows[0]?.payment_submitted_at : tab === 'unpaid' ? rows[0]?.created_at : null;
   const href = (patch: { tab?: string | null; method?: string | null }) => {
     const p = new URLSearchParams();
-    const t = patch.tab !== undefined ? patch.tab : searchParams.tab;
+    const t = patch.tab !== undefined ? patch.tab : tab === 'verify' ? null : tab;
     const m = patch.method !== undefined ? patch.method : method;
     if (t) p.set('tab', t);
     if (m) p.set('method', m);
     return `/admin/payments${p.size ? `?${p}` : ''}`;
   };
-  const orders = (data ?? []) as (Order & { sub_orders: Pick<SubOrder, 'shop_id' | 'subtotal'>[] })[];
-
-  // Short-lived links to payment screenshots
-  const proofs = new Map<string, string>();
-  await Promise.all(
-    orders
-      .filter((o) => o.proof_path)
-      .map(async (o) => {
-        const { data: s } = await supabase.storage.from('payment-proofs').createSignedUrl(o.proof_path!, 600);
-        if (s) proofs.set(o.id, s.signedUrl);
-      }),
-  );
 
   return (
-    <div>
-      <PageTitle title="Payment verification" sub="Match each UTR / bank reference and amount with your bank statement, then confirm." />
-      <div className="mb-2 flex flex-wrap gap-2">
-        <Link href={href({ tab: null })} className={tabCls(tab === 'payment_submitted')}>
-          Reference submitted
-        </Link>
-        <Link href={href({ tab: 'unpaid' })} className={tabCls(tab === 'payment_pending')}>
-          Not paid yet
-        </Link>
-      </div>
-      <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        {(
-          [
-            [null, 'All'],
-            ['upi', 'UPI'],
-            ['bank_transfer', 'Bank transfer'],
-          ] as const
-        ).map(([m, label]) => (
-          <Link key={label} href={href({ method: m })} className={tabCls(method === m)}>
-            {label}
-          </Link>
-        ))}
-      </div>
-      {orders.length ? (
-        <div className="flex flex-col gap-3">
-          {orders.map((o) => (
-            <div key={o.id} className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-line bg-white p-4">
-              <div className="flex flex-col gap-1 text-sm">
-                <p className="text-base font-semibold">
-                  <Link href={`/admin/orders/${o.id}`}>{o.order_no}</Link> · {inr(o.total)}
-                  {o.order_type === 'bulk' && (
-                    <span className="ml-2 rounded bg-[#E8EEF8] px-1.5 py-0.5 align-middle text-[11px] font-semibold text-[#1E3A6B]">BULK</span>
-                  )}
-                </p>
-                {o.order_type === 'bulk' && (
-                  <p className="text-muted">
-                    {o.buyer_shop_name} · GSTIN <span className="font-mono">{o.buyer_gstin}</span>
-                  </p>
-                )}
-                <p>
-                  {o.ship_name} · {o.ship_phone} · {o.ship_city} {o.ship_pincode}
-                </p>
-                <p className="text-muted">
-                  {o.sub_orders.map((s) => `Shop ${s.shop_id} ${inr(s.subtotal)}`).join(' · ')}
-                </p>
-                <p>
-                  {o.payment_method === 'bank_transfer' ? 'Bank ref' : 'UTR'} <span className="font-mono font-medium">{o.utr ?? '—'}</span>
-                  {o.payment_submitted_at && <span className="text-muted"> · {dateTime(o.payment_submitted_at)}</span>}
-                </p>
-                {proofs.get(o.id) && (
-                  <a href={proofs.get(o.id)} target="_blank" rel="noreferrer" className="font-medium">
-                    {o.payment_method === 'bank_transfer' ? 'View receipt' : 'View screenshot'}
-                  </a>
-                )}
-              </div>
-              <div className="flex flex-wrap items-start gap-2">
-                <ActionButton action={rejectPayment.bind(null, o.id)} label="Reject" className="btn-outline" askReason="Reason for the customer" />
-                <ActionButton
-                  action={confirmPayment.bind(null, o.id)}
-                  label="Confirm and send to shops"
-                  className="btn-green"
-                  confirm={
-                    o.payment_method === 'bank_transfer'
-                      ? `Check ${inr(o.total)} arrived in your bank account with reference ${o.utr ?? '(none yet)'}.
-
-Confirm and send ${o.order_no} to the shops?`
-                      : `Confirm ${inr(o.total)} received for ${o.order_no}?`
-                  }
-                />
-              </div>
-            </div>
-          ))}
+    <div className="flex flex-col">
+      <PageHeader
+        title="Payments"
+        icon="card"
+        sub={
+          tab === 'verify'
+            ? 'Match each amount and reference with your bank statement, then confirm. Confirming sends the order to the shops and the invoice to the customer.'
+            : tab === 'unpaid'
+              ? 'Orders placed but not paid yet. Send a reminder, or confirm if the money arrived another way.'
+              : 'Payments confirmed today.'
+        }
+        summary={[
+          { label: tab === 'verify' ? 'To verify' : tab === 'unpaid' ? 'Not paid' : 'Confirmed today', value: rows.length, tone: tab === 'verify' && rows.length ? 'brand' : 'neutral' },
+          { label: 'Amount', value: inr(total) },
+          ...(oldest ? [{ label: 'Oldest waiting', value: age(oldest), tone: (Date.now() - new Date(oldest).getTime() > 6 * 3600_000 ? 'bad' : 'warn') as 'bad' | 'warn' }] : []),
+        ]}
+      />
+      <div className="flex flex-wrap items-start justify-between gap-x-4">
+        <Tabs
+          items={[
+            { href: href({ tab: null }), label: 'To verify', count: verifyCount.count ?? 0, active: tab === 'verify' },
+            { href: href({ tab: 'unpaid' }), label: 'Not paid yet', count: unpaidCount.count ?? 0, active: tab === 'unpaid' },
+            { href: href({ tab: 'today' }), label: 'Confirmed today', count: todayCount.count ?? 0, active: tab === 'today' },
+          ]}
+        />
+        <div className="mb-4">
+          <Chips
+            label="Method"
+            items={[
+              { href: href({ method: null }), label: 'All', active: !method },
+              { href: href({ method: 'upi' }), label: 'UPI', active: method === 'upi' },
+              { href: href({ method: 'bank_transfer' }), label: 'Bank transfer', active: method === 'bank_transfer' },
+            ]}
+          />
         </div>
-      ) : (
-        <Empty title="All caught up" body="New payments appear here when customers submit their UTR." />
-      )}
+      </div>
+      <PaymentsInbox key={`${tab}-${method ?? 'all'}`} rows={rows} tab={tab} />
     </div>
   );
-}
-
-function tabCls(active: boolean) {
-  // shared by the status tabs and the payment method filter
-  return `rounded-full border px-3 py-1.5 text-sm ${
-    active ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white text-navy hover:text-navy'
-  }`;
 }

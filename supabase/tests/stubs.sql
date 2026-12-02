@@ -12,6 +12,7 @@ create table auth.users (
   id uuid primary key default gen_random_uuid(),
   email text,
   phone text,
+  encrypted_password text,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
 );
@@ -46,3 +47,6 @@ grant all on storage.objects, storage.buckets to anon, authenticated, service_ro
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated, service_role;
+
+-- Supabase creates this publication for Realtime.
+create publication supabase_realtime;

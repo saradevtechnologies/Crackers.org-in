@@ -32,8 +32,9 @@ export function SetPasswordForm() {
             if (r.needCode) router.refresh();
             return;
           }
-          router.replace('/?toast=password-set');
-          router.refresh();
+          // Full page load into the right dashboard (seller, admin) or the shop.
+          window.location.assign(`${r.home ?? '/'}${(r.home ?? '/').includes('?') ? '&' : '?'}toast=password-set`);
+          return;
         });
       }}
       className="flex flex-col gap-4"

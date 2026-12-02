@@ -2,39 +2,41 @@ import { NextResponse, type NextRequest } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { safeNext } from '@/lib/safe-next';
-
-const TYPES: EmailOtpType[] = ['invite', 'recovery', 'email', 'signup', 'magiclink', 'email_change'];
+import { LINK_TYPES } from '@/lib/email-links';
 
 /**
- * Landing point for every email link (see the email templates in the README):
- *   /auth/confirm?token_hash=…&type=invite|recovery|email&next=/auth/set-password
- * Verifies the one-time token, which signs the user in, then sends them on.
+ * Landing point for every email link. Three shapes arrive here:
+ *
+ * 1. Our templates (supabase/templates):  ?token_hash=…&type=recovery
+ *    → /auth/open, a page with a "Continue" button. The token is only used when the person taps it,
+ *      so email scanners that open links in advance (Outlook Safe Links, antivirus) can't burn it.
+ * 2. PKCE links:  ?code=…  → exchanged here.
+ * 3. Supabase's default templates:  #access_token=…&type=recovery  (or #error_code=otp_expired)
+ *    The part after # never reaches the server, so we hand over to /auth/finish, which reads it in the
+ *    browser. Browsers keep the # part across this redirect.
  */
 export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const tokenHash = url.searchParams.get('token_hash');
   const type = url.searchParams.get('type') as EmailOtpType | null;
   const code = url.searchParams.get('code');
+  const next = safeNext(url.searchParams.get('next'), '');
 
-  // Recovery always goes through the extra phone check; invites always go to set-password.
-  const next =
-    type === 'recovery'
-      ? '/auth/reset-verify'
-      : type === 'invite'
-        ? '/auth/set-password'
-        : safeNext(url.searchParams.get('next'), '/');
-
-  const supabase = createClient();
-  let ok = false;
-  if (tokenHash && type && TYPES.includes(type)) {
-    const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
-    ok = !error;
-  } else if (code) {
-    // Links sent with Supabase's default template + PKCE
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    ok = !error;
+  if (tokenHash && type && LINK_TYPES.includes(type)) {
+    const dest = new URL('/auth/open', url.origin);
+    dest.searchParams.set('token_hash', tokenHash);
+    dest.searchParams.set('type', type);
+    if (next) dest.searchParams.set('next', next);
+    return NextResponse.redirect(dest);
   }
 
-  const dest = ok ? next : `/auth/link-expired${type ? `?type=${encodeURIComponent(type)}` : ''}`;
-  return NextResponse.redirect(new URL(dest, url.origin));
+  if (code) {
+    const { error } = await createClient().auth.exchangeCodeForSession(code);
+    if (!error) return NextResponse.redirect(new URL(next || '/', url.origin));
+    return NextResponse.redirect(new URL('/auth/link-expired', url.origin));
+  }
+
+  const dest = new URL('/auth/finish', url.origin);
+  if (next) dest.searchParams.set('next', next);
+  return NextResponse.redirect(dest);
 }

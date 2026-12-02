@@ -17,11 +17,11 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
   const tab = TABS.find((t) => t.key === searchParams.tab) ?? TABS[0];
   const { data } = await supabase
     .from('sub_orders')
-    .select('*, order_items(*)')
+    .select('*, order_items(*), invoices(id, invoice_no)')
     .in('status', tab.statuses)
     .order('created_at', { ascending: tab.key === 'todo' })
     .limit(100);
-  const subs = (data ?? []) as (SubOrder & { order_items: OrderItem[] })[];
+  const subs = (data ?? []) as (SubOrder & { order_items: OrderItem[]; invoices: { id: string; invoice_no: string } | null })[];
 
   return (
     <div>
@@ -83,6 +83,11 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
                 </p>
               )}
               {s.cancel_reason && <p className="text-sm text-maroon">{s.cancel_reason}</p>}
+              {s.invoices && (
+                <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="text-sm font-medium">
+                  🧾 Invoice {s.invoices.invoice_no}
+                </a>
+              )}
               <SellerOrderActions id={s.id} status={s.status} supportPhone={process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? ''} />
             </section>
           ))}

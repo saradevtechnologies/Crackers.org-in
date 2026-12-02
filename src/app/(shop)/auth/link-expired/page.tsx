@@ -15,6 +15,9 @@ export default function LinkExpiredPage() {
       <Link href="/forgot-password" className="btn-primary min-h-[48px] w-full">
         {t('expired.cta')}
       </Link>
+      <Link href="/auth/code" className="text-sm font-medium">
+        {t('expired.haveCode')}
+      </Link>
       {process.env.NEXT_PUBLIC_SUPPORT_PHONE && (
         <a href={`tel:${process.env.NEXT_PUBLIC_SUPPORT_PHONE}`} className="text-sm">
           📞 {process.env.NEXT_PUBLIC_SUPPORT_PHONE}

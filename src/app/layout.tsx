@@ -4,6 +4,7 @@ import { Noto_Sans_Tamil, Playfair_Display, Poppins } from 'next/font/google';
 import { SwRegister } from '@/components/SwRegister';
 import { RouteProgress } from '@/components/RouteProgress';
 import { LangProvider } from '@/components/Lang';
+import { FeedbackProvider } from '@/components/Feedback';
 import { getLang } from '@/lib/i18n';
 import './globals.css';
 
@@ -17,6 +18,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Crackers', statusBarStyle: 'default' },
   icons: { icon: '/icons/icon-192.png', apple: '/icons/icon-192.png' },
+  other: { 'mobile-web-app-capable': 'yes' },
 };
 
 export const viewport: Viewport = {
@@ -29,11 +31,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const lang = getLang();
   return (
     <html lang={lang} className={`${sans.variable} ${display.variable} ${tamil.variable}`}>
-      <body>
+      {/* Browser extensions (Grammarly, ColorZilla…) add attributes to <body> before React loads. */}
+      <body suppressHydrationWarning>
         <Suspense fallback={null}>
           <RouteProgress />
         </Suspense>
-        <LangProvider lang={lang}>{children}</LangProvider>
+        <LangProvider lang={lang}>
+          <FeedbackProvider>{children}</FeedbackProvider>
+        </LangProvider>
         <SwRegister />
       </body>
     </html>

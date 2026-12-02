@@ -1,8 +1,9 @@
+import { PageHeader } from '@/components/admin/kit';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { dateTime } from '@/lib/format';
 import { waLink, whatsappMode } from '@/lib/whatsapp';
-import { Badge, Empty, PageTitle } from '@/components/ui';
+import { Badge, Empty, } from '@/components/ui';
 import { ActionButton } from '@/components/ActionButton';
 import { markNotification, sendQueuedNow } from '../actions';
 
@@ -19,14 +20,14 @@ export default async function Outbox({ searchParams }: { searchParams: { tab?: s
 
   return (
     <div className="max-w-4xl">
-      <PageTitle
+      <PageHeader icon="message"
         title="WhatsApp outbox"
         sub={
           mode === 'manual'
             ? 'Manual mode: tap Open WhatsApp to send each message from your business number, then mark it sent.'
             : 'Cloud API mode: messages send automatically. Failed ones are listed for retry.'
         }
-        action={mode === 'cloud' ? <ActionButton action={sendQueuedNow} label="Send queued now" className="btn-primary" /> : undefined}
+        actions={mode === 'cloud' ? <ActionButton action={sendQueuedNow} label="Send queued now" className="btn-primary" /> : undefined}
       />
       <div className="mb-4 flex gap-2">
         {(['queued', 'failed', 'sent'] as const).map((t) => (

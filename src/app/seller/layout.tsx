@@ -1,5 +1,5 @@
 import { requireSeller } from '@/lib/auth';
-import { PanelShell } from '@/components/PanelShell';
+import { PanelShell, type NavItem } from '@/components/PanelShell';
 import { Badge } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -14,12 +14,13 @@ export default async function SellerLayout({ children }: { children: React.React
       .in('status', ['confirmed', 'packed']);
     toAct = count ?? 0;
   }
-  const nav = [
-    { href: '/seller', label: 'Dashboard' },
-    { href: '/seller/orders', label: 'Orders', count: toAct },
-    { href: '/seller/products', label: 'Products' },
-    { href: '/seller/products/import', label: 'Excel / CSV upload' },
-    { href: '/seller/settings', label: 'Shop settings' },
+  const nav: NavItem[] = [
+    { href: '/seller', label: 'Dashboard', icon: 'home', tab: 'Home' },
+    { href: '/seller/orders', label: 'Orders', icon: 'box', count: toAct, tab: 'Orders' },
+    { href: '/seller/products', label: 'Products', icon: 'grid', tab: 'Products' },
+    { href: '/seller/products/import', label: 'Excel / CSV upload', icon: 'upload' },
+    { href: '/seller/payouts', label: 'Payouts', icon: 'money', tab: 'Payouts' },
+    { href: '/seller/settings', label: 'Shop settings', icon: 'settings', tab: 'Settings' },
   ];
   return (
     <PanelShell title="Seller panel" sub={`Shop ${seller.shop_id}`} nav={nav}>

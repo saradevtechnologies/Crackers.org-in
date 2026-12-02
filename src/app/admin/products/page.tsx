@@ -1,8 +1,9 @@
+import { PageHeader } from '@/components/admin/kit';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { inr } from '@/lib/format';
 import type { Product } from '@/lib/types';
-import { Badge, PageTitle } from '@/components/ui';
+import { Badge, } from '@/components/ui';
 import { ActionButton } from '@/components/ActionButton';
 import { setProductActive } from '../actions';
 
@@ -15,7 +16,7 @@ export default async function AdminProducts({ searchParams }: { searchParams: { 
   const products = (data ?? []) as Product[];
   return (
     <div>
-      <PageTitle title="Catalogue review" sub="Unlist banned items such as series crackers (laris) or barium-based products." />
+      <PageHeader icon="grid" title="Catalogue review" sub="Unlist banned items such as series crackers (laris) or barium-based products." />
       <form className="mb-4 flex gap-2">
         <label htmlFor="q" className="sr-only">
           Search

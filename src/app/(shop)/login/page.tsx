@@ -52,7 +52,9 @@ function OtpLogin() {
   const t = useT();
   const lang = useLang();
   const router = useRouter();
-  const next = safeNext(useSearchParams().get('next'));
+  const rawNext = useSearchParams().get('next');
+  const next = safeNext(rawNext);
+  const home = useRef('/');
 
   const [step, setStep] = useState<Step>('phone');
   const [digits, setDigits] = useState('');
@@ -78,7 +80,7 @@ function OtpLogin() {
   }, [step, phone]);
 
   const finish = () => {
-    router.replace(next);
+    router.replace(rawNext && next !== '/' ? next : home.current);
     router.refresh();
   };
 
@@ -120,7 +122,8 @@ function OtpLogin() {
       if (e?.status === 429) return setError(t('login.smsLimit'));
       return setError(expired ? t('login.expiredCode') : t('login.wrongCode'));
     }
-    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', data.user.id).maybeSingle();
+    const { data: profile } = await supabase.from('profiles').select('full_name, role').eq('id', data.user.id).maybeSingle();
+    home.current = profile?.role === 'admin' ? '/admin' : profile?.role === 'seller' ? '/seller' : '/';
     setBusy(false);
     if (!profile?.full_name) return setStep('name');
     finish();

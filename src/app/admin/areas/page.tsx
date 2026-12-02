@@ -1,5 +1,6 @@
+import { PageHeader } from '@/components/admin/kit';
 import { requireAdmin } from '@/lib/auth';
-import { PageTitle } from '@/components/ui';
+
 import { ActionButton } from '@/components/ActionButton';
 import { removeArea } from '../actions';
 import { AddAreaForm } from './AddAreaForm';
@@ -9,7 +10,7 @@ export default async function AdminAreas() {
   const { data } = await supabase.from('blocked_areas').select('*').order('kind').order('value');
   return (
     <div className="max-w-3xl">
-      <PageTitle title="PIN code and state blocks" sub="Customers in these areas cannot place orders." />
+      <PageHeader icon="map" title="PIN code and state blocks" sub="Customers in these areas cannot place orders." />
       <AddAreaForm />
       <div className="table-wrap mt-4">
         <table className="tbl">

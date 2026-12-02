@@ -1,5 +1,7 @@
 'use server';
 
+import { redirect } from 'next/navigation';
+import type { EmailOtpType } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getLang } from '@/lib/i18n';
@@ -9,15 +11,17 @@ import { EMAIL_RE } from '@/lib/validate';
 import { passwordProblems } from '@/lib/common-passwords';
 import { flushWhatsappQueue } from '@/lib/whatsapp';
 import { siteUrl } from '@/lib/bulk';
-import { clearStepUp, linkSession, needsPhoneCheck, sendStepUpCode, stepUpVerified, verifyStepUpCode } from '@/lib/password-reset';
+import { emailHasLogin } from '@/lib/account-lookup';
+import { clearEmailVerified, clearStepUp, linkSession, markEmailVerified, resetGate, sendStepUpCode, stepUpVerified, verifyStepUpCode } from '@/lib/password-reset';
+import { homeFor } from '@/lib/auth';
 import type { Profile } from '@/lib/types';
+import { CODE_TYPES, EMAIL_CODE_RE, LINK_TYPES, destinationFor } from '@/lib/email-links';
 
-/** Always answers the same way, whether or not the email exists. */
+/** Sends the reset email (with a code) only when the email has a login; otherwise says "No user found." */
 export async function requestPasswordReset(emailRaw: string) {
   const lang = getLang();
   const email = emailRaw.trim().toLowerCase();
-  const sent = { ok: true as const, message: t('forgot.sent', lang) };
-  if (!EMAIL_RE.test(email)) return sent;
+  if (!EMAIL_RE.test(email)) return { ok: false as const, message: t('code.badEmail', lang) };
 
   const rl = await limit([
     { key: `reset_email:${email}`, max: 3, windowSec: 3600 },
@@ -25,11 +29,63 @@ export async function requestPasswordReset(emailRaw: string) {
   ]);
   if (!rl.ok) return { ok: false as const, message: t('forgot.limit', lang, { wait: waitText(rl.retryAfter, lang) }) };
 
-  // Supabase's own per-email limit and "user not found" are both swallowed so nothing reveals whether the email exists.
-  await createAdminClient()
-    .auth.resetPasswordForEmail(email, { redirectTo: `${siteUrl()}/auth/confirm?next=/auth/reset-verify` })
-    .catch(() => null);
-  return sent;
+  if (!(await emailHasLogin(email))) return { ok: false as const, message: t('auth.noUser', lang) };
+
+  const { error } = await createAdminClient().auth.resetPasswordForEmail(email, {
+    redirectTo: `${siteUrl()}/auth/confirm?next=/auth/reset-verify`,
+  });
+  if (error) {
+    if (error.status === 429) return { ok: false as const, message: t('forgot.limit', lang, { wait: waitText(60, lang) }) };
+    return { ok: false as const, message: t('forgot.sendFailed', lang) };
+  }
+  return { ok: true as const, message: t('forgot.sent', lang) };
+}
+
+/** "Continue" on /auth/open: uses the one-time token from an email link, which signs the person in. */
+export async function openEmailLink(form: FormData) {
+  const tokenHash = String(form.get('token_hash') ?? '');
+  const type = String(form.get('type') ?? '') as EmailOtpType;
+  if (!tokenHash || !LINK_TYPES.includes(type)) redirect('/auth/link-expired');
+  const next = String(form.get('next') ?? '');
+  const supabase = createClient();
+  const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
+  if (error) {
+    // The email's code and button share one token. If this browser already used it (typed the code,
+    // or tapped twice), carry on instead of showing "expired".
+    const { data: u } = await supabase.auth.getUser();
+    const l = u.user ? await linkSession(supabase) : { invite: false, recovery: false };
+    if (l.invite || l.recovery) redirect(destinationFor(l.invite ? 'invite' : 'recovery', next));
+    redirect(`/auth/link-expired?type=${encodeURIComponent(type)}`);
+  }
+  if (type === 'invite' || type === 'recovery') await markEmailVerified(data.session?.access_token, type === 'invite' ? 'invite' : 'recovery');
+  redirect(destinationFor(type, next));
+}
+
+/**
+ * The 6-digit code printed in reset and invite emails. Works on any phone or computer, and isn't
+ * affected by email apps that open links in advance. Returns where to go next.
+ */
+export async function verifyEmailCode(emailRaw: string, codeRaw: string) {
+  const lang = getLang();
+  const email = emailRaw.trim().toLowerCase();
+  const code = codeRaw.replace(/\D/g, '');
+  if (!EMAIL_RE.test(email) || !EMAIL_CODE_RE.test(code)) return { ok: false as const, error: t('code.wrong', lang) };
+
+  const rl = await limit([
+    { key: `email_code:${email}`, max: 8, windowSec: 900 },
+    { key: `email_code_ip:${clientIp()}`, max: 30, windowSec: 3600 },
+  ]);
+  if (!rl.ok) return { ok: false as const, error: t('code.limit', lang, { wait: waitText(rl.retryAfter, lang) }) };
+
+  const supabase = createClient();
+  for (const type of CODE_TYPES) {
+    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type });
+    if (!error) {
+      await markEmailVerified(data.session?.access_token, type === 'invite' ? 'invite' : 'recovery');
+      return { ok: true as const, next: destinationFor(type) };
+    }
+  }
+  return { ok: false as const, error: t('code.wrong', lang) };
 }
 
 async function me() {
@@ -44,7 +100,9 @@ async function me() {
 export async function sendResetCode() {
   const lang = getLang();
   const s = await me();
-  if (!s || !(await linkSession(s.supabase)).recovery || !s.profile.phone) return { ok: false as const, error: t('pwset.sessionGone', lang) };
+  if (!s || !s.profile.phone) return { ok: false as const, error: t('pwset.sessionGone', lang) };
+  const l = await linkSession(s.supabase);
+  if (!l.recovery && !l.invite) return { ok: false as const, error: t('pwset.sessionGone', lang) };
   const r = await sendStepUpCode(s.user.id, s.profile.phone);
   if (r.ok) return { ok: true as const, wait: r.wait };
   if (r.failed) return { ok: false as const, error: t('stepup.sendFailed', lang) };
@@ -54,7 +112,9 @@ export async function sendResetCode() {
 export async function verifyResetCode(code: string) {
   const lang = getLang();
   const s = await me();
-  if (!s || !(await linkSession(s.supabase)).recovery) return { ok: false as const, error: t('pwset.sessionGone', lang) };
+  if (!s) return { ok: false as const, error: t('pwset.sessionGone', lang) };
+  const l = await linkSession(s.supabase);
+  if (!l.recovery && !l.invite) return { ok: false as const, error: t('pwset.sessionGone', lang) };
   const r = await verifyStepUpCode(s.user.id, code);
   if (r.ok) return { ok: true as const };
   if (r.reason === 'wrong') return { ok: false as const, error: t('stepup.wrong', lang, { n: r.attemptsLeft }) };
@@ -72,13 +132,12 @@ export async function setNewPassword(password: string, confirm: string) {
 
   const s = await me();
   if (!s) return { error: t('pwset.sessionGone', lang), expired: true };
-  const link = await linkSession(s.supabase);
+  const { link, gate } = await resetGate(s.supabase, s.profile);
   if (!link.invite && !link.recovery) return { error: t('pwset.sessionGone', lang), expired: true };
 
-  // A reset (not a first-time invite) needs the phone code for bulk buyers.
-  if (link.recovery && !link.invite && needsPhoneCheck(s.profile) && s.profile.phone && !(await stepUpVerified(s.user.id))) {
-    return { error: t('pwset.needCode', lang), needCode: true };
-  }
+  // Invites go straight through; resets need only the email code unless RESET_PHONE_CHECK is on.
+  if (gate === 'blocked') return { error: t('stepup.noPhone', lang) };
+  if (gate === 'code' && !(await stepUpVerified(s.user.id))) return { error: t('pwset.needCode', lang), needCode: true };
 
   const { error } = await s.supabase.auth.updateUser({ password });
   if (error) {
@@ -87,7 +146,7 @@ export async function setNewPassword(password: string, confirm: string) {
     return { error: t('common.tryAgain', lang) };
   }
   await s.supabase.auth.signOut({ scope: 'others' });
-  await clearStepUp(s.user.id);
+  await Promise.all([clearStepUp(s.user.id), clearEmailVerified(s.supabase)]);
 
   if (s.profile.phone) {
     const admin = createAdminClient();
@@ -98,5 +157,5 @@ export async function setNewPassword(password: string, confirm: string) {
     });
     await flushWhatsappQueue();
   }
-  return { ok: true };
+  return { ok: true, home: homeFor(s.profile) };
 }

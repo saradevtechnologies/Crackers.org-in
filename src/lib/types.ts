@@ -1,6 +1,7 @@
 export type Role = 'customer' | 'seller' | 'admin';
 export type SellerStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type AccountType = 'customer' | 'bulk';
+export type AdminLevel = 'owner' | 'staff';
 export type BulkStatus = 'pending' | 'approved' | 'rejected' | 'suspended' | 'renewal_pending';
 export type OrderType = 'retail' | 'bulk';
 export type PaymentMethod = 'upi' | 'bank_transfer';
@@ -19,6 +20,7 @@ export interface Profile {
   full_name: string | null;
   phone: string | null;
   account_type: AccountType;
+  admin_level: AdminLevel | null;
 }
 
 export interface Seller {
@@ -35,6 +37,10 @@ export interface Seller {
   licence_expiry: string | null;
   upi_id: string | null;
   min_order: number;
+  commission_percent: number | null;
+  payout_account_name: string | null;
+  payout_account_number: string | null;
+  payout_ifsc: string | null;
   status: SellerStatus;
   admin_note: string | null;
   created_at: string;
@@ -85,6 +91,7 @@ export interface Order {
   admin_note: string | null;
   created_at: string;
   payment_submitted_at: string | null;
+  confirmed_at: string | null;
 }
 
 export interface SubOrder {
@@ -98,6 +105,9 @@ export interface SubOrder {
   ship_city: string;
   ship_pincode: string;
   ship_phone_masked: string;
+  commission_percent: number;
+  packed_at: string | null;
+  delivered_at: string | null;
   order_type: OrderType;
   buyer_gstin: string | null;
   buyer_shop_name: string | null;
@@ -139,4 +149,62 @@ export interface BulkApplication {
   reviewed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface Invoice {
+  id: string;
+  sub_order_id: string;
+  order_id: string;
+  seller_id: string;
+  invoice_no: string;
+  issued_at: string;
+  shop_id: string | null;
+  /** Issued by crackers.org.in (details from Admin → Settings → Invoice details). */
+  issuer_name: string;
+  issuer_gstin: string | null;
+  issuer_address: string;
+  buyer_name: string;
+  buyer_address: string;
+  buyer_gstin: string | null;
+  items: { name: string; qty: number; price: number }[];
+  total: number;
+}
+
+export interface PayoutAccountRequest {
+  id: string;
+  seller_id: string;
+  account_name: string | null;
+  account_number: string | null;
+  ifsc: string | null;
+  upi_id: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  created_at: string;
+  decided_at: string | null;
+  note: string | null;
+}
+
+export interface Payout {
+  id: string;
+  payout_no: string;
+  seller_id: string;
+  period_end: string;
+  gross: number;
+  commission: number;
+  net: number;
+  status: 'pending' | 'paid';
+  utr: string | null;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface Refund {
+  id: string;
+  sub_order_id: string;
+  order_id: string;
+  amount: number;
+  reason: string | null;
+  status: 'pending' | 'refunded';
+  reference: string | null;
+  refunded_at: string | null;
+  created_at: string;
 }

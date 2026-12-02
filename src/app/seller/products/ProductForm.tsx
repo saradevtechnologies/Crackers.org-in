@@ -5,8 +5,10 @@ import { useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { Category, Product } from '@/lib/types';
 import { ErrorNote, Field } from '@/components/ui';
+import { MoneyField } from '@/components/MoneyField';
 import { ProductImage } from '@/components/ProductCard';
 import { deleteProduct, saveProduct } from './actions';
+import { useConfirm } from '@/components/Feedback';
 
 export function ProductForm({
   product,
@@ -22,6 +24,7 @@ export function ProductForm({
   const [image, setImage] = useState<string | null>(product?.image_url ?? null);
   const [uploading, setUploading] = useState(false);
   const [pending, start] = useTransition();
+  const ask = useConfirm();
 
   const upload = async (file: File) => {
     if (file.size > 3 * 1024 * 1024) return setError('Photo must be under 3 MB.');
@@ -87,15 +90,12 @@ export function ProductForm({
         </select>
       </div>
       <div />
-      <Field label="MRP (₹)" name="mrp" type="number" min={1} step="0.01" defaultValue={product?.mrp} required />
-      <Field label="Selling price (₹)" name="price" type="number" min={1} step="0.01" defaultValue={product?.price} required />
+      <MoneyField label="MRP (₹)" name="mrp" defaultValue={product?.mrp} required />
+      <MoneyField label="Selling price (₹)" name="price" defaultValue={product?.price} required />
       <div className="sm:col-span-2">
-        <Field
+        <MoneyField
           label="Bulk price (₹)"
           name="bulk_price"
-          type="number"
-          min={1}
-          step="0.01"
           defaultValue={bulkPrice ?? ''}
           hint="Optional. Only verified shop owners see this. Bulk orders are ₹5 lakh and above."
         />
@@ -135,8 +135,9 @@ export function ProductForm({
             type="button"
             className="btn-ghost text-maroon"
             disabled={pending}
-            onClick={() => {
-              if (!window.confirm('Delete this product?')) return;
+            onClick={async () => {
+              const ok = await ask({ title: `Delete ${product.name}?`, body: <p>It disappears from the shop straight away. Past orders keep their details.</p>, confirmLabel: 'Delete product', tone: 'danger' });
+              if (!ok) return;
               start(async () => {
                 const r = await deleteProduct(product.id);
                 if (r.error) return setError(r.error);

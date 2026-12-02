@@ -1,9 +1,6 @@
-import { FestiveSpinner } from '@/components/Loading';
+import { PageSkeleton } from '@/components/admin/kit';
 
+/** Outline of the page while it loads (instead of a full-screen spinner). */
 export default function Loading() {
-  return (
-    <div className="flex min-h-[50vh] animate-fade-in items-center justify-center">
-      <FestiveSpinner label="Loading…" />
-    </div>
-  );
+  return <PageSkeleton rows={6} />;
 }

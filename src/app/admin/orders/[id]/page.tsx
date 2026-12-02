@@ -1,10 +1,29 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth';
 import { ORDER_STATUS, SUB_STATUS, dateTime, inr } from '@/lib/format';
-import type { Order, OrderItem, SubOrder } from '@/lib/types';
-import { Badge, Card, PageTitle } from '@/components/ui';
+import type { Order, OrderItem, SubOrder, SubOrderStatus } from '@/lib/types';
+import { KV, PageHeader, Panel, Pill, type Tone } from '@/components/admin/kit';
+import { CopyButton } from '@/components/admin/client';
 import { ActionButton } from '@/components/ActionButton';
+import { Icon } from '@/components/ui';
 import { confirmPayment, rejectPayment } from '../../actions';
+
+export const metadata = { title: 'Order' };
+
+const TONE: Record<string, Tone> = { gold: 'warn', green: 'good', blue: 'info', red: 'bad', gray: 'neutral' };
+const STEPS: { key: SubOrderStatus; label: string }[] = [
+  { key: 'confirmed', label: 'Paid' },
+  { key: 'packed', label: 'Packed' },
+  { key: 'dispatched', label: 'Dispatched' },
+  { key: 'delivered', label: 'Delivered' },
+];
+
+type Sub = SubOrder & {
+  order_items: OrderItem[];
+  invoices: { id: string; invoice_no: string } | null;
+  refunds: { status: string; amount: number; reference: string | null } | null;
+};
 
 export default async function AdminOrder({ params }: { params: { id: string } }) {
   const { supabase } = await requireAdmin();
@@ -12,81 +31,178 @@ export default async function AdminOrder({ params }: { params: { id: string } })
   if (!data) notFound();
   const o = data as Order;
   const [{ data: subs }, { data: events }] = await Promise.all([
-    supabase.from('sub_orders').select('*, order_items(*)').eq('order_id', o.id),
-    supabase.from('order_events').select('*').eq('order_id', o.id).order('created_at'),
+    supabase.from('sub_orders').select('*, order_items(*), invoices(id, invoice_no), refunds(status, amount, reference)').eq('order_id', o.id).order('shop_id'),
+    supabase.from('order_events').select('*').eq('order_id', o.id).order('created_at', { ascending: false }),
   ]);
   const paying = o.status === 'payment_pending' || o.status === 'payment_submitted';
+  const st = ORDER_STATUS[o.status];
 
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
-      <PageTitle
+    <div className="flex max-w-5xl flex-col gap-4">
+      <Link href="/admin/orders" className="flex w-fit items-center gap-1 text-sm font-medium text-muted hover:text-navy">
+        <Icon name="back" size={15} /> All orders
+      </Link>
+      <PageHeader
         title={o.order_no}
-        sub={`${dateTime(o.created_at)} · ${inr(o.total)}${o.order_type === 'bulk' ? ` · BULK · bank transfer · GSTIN ${o.buyer_gstin ?? '—'} (${o.buyer_shop_name ?? ''})` : ''}`}
-        action={<Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>}
+        sub={`Placed ${dateTime(o.created_at)}${o.confirmed_at ? ` · paid ${dateTime(o.confirmed_at)}` : ''}`}
+        actions={
+          <>
+            {o.order_type === 'bulk' && <Pill tone="info">Bulk order</Pill>}
+            <Pill tone={TONE[st.tone]}>{st.label}</Pill>
+          </>
+        }
+        summary={[
+          { label: 'Total', value: inr(o.total) },
+          { label: 'Shops', value: String(subs?.length ?? 0) },
+          { label: 'Payment', value: o.payment_method === 'bank_transfer' ? 'Bank transfer' : 'UPI' },
+        ]}
       />
-      <Card className="grid gap-1 text-sm sm:grid-cols-2">
-        <p>
-          <span className="text-muted">Customer:</span> {o.ship_name} · {o.ship_phone}
-        </p>
-        <p>
-          <span className="text-muted">UTR:</span> <span className="font-mono">{o.utr ?? '—'}</span>
-        </p>
-        <p className="sm:col-span-2">
-          <span className="text-muted">Address:</span> {o.ship_address}, {o.ship_city}, {o.ship_state} {o.ship_pincode}
-        </p>
-        {o.admin_note && (
-          <p className="sm:col-span-2">
-            <span className="text-muted">Note:</span> {o.admin_note}
-          </p>
-        )}
-      </Card>
+
       {paying && (
-        <div className="flex flex-wrap gap-2">
-          <ActionButton action={rejectPayment.bind(null, o.id)} label="Reject payment" className="btn-outline" askReason="Reason for the customer" />
-          <ActionButton action={confirmPayment.bind(null, o.id)} label="Confirm payment" className="btn-green" confirm="Confirm payment received?" />
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[#F1DDA8] bg-[#FFF9EC] p-3">
+          <p className="flex-1 text-sm font-medium text-[#7A5410]">
+            {o.status === 'payment_submitted' ? 'The customer says they paid. Check your bank, then confirm.' : 'Waiting for the customer to pay.'}
+          </p>
+          <ActionButton
+            action={rejectPayment.bind(null, o.id)}
+            label="Reject"
+            className="btn-ghost"
+            confirm={`Reject payment for ${o.order_no}?`}
+            askReason="Reason for the customer"
+            reasons={['Amount does not match', 'UTR not found in bank statement', 'Screenshot unclear']}
+            danger
+            done="Payment rejected. The customer was told why."
+          />
+          <ActionButton
+            action={confirmPayment.bind(null, o.id)}
+            label={`Confirm ${inr(o.total)}`}
+            className="btn-green"
+            confirm={`Confirm ${inr(o.total)} received?`}
+            confirmBody={<p>The shops start packing and the customer gets the invoice on WhatsApp. This can&apos;t be undone.</p>}
+            confirmLabel="Confirm payment"
+            done={`${o.order_no} confirmed · invoice sent`}
+          />
         </div>
       )}
-      {((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).map((s) => (
-        <Card key={s.id} className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <span className="font-semibold">Shop {s.shop_id}</span>
-            <Badge tone={SUB_STATUS[s.status].tone}>{SUB_STATUS[s.status].label}</Badge>
-          </div>
-          <ul className="text-sm">
-            {s.order_items.map((it) => (
-              <li key={it.id} className="flex justify-between">
-                <span>
-                  {it.name} × {it.qty}
-                </span>
-                <span>{inr(it.price * it.qty)}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="text-sm font-medium">Subtotal {inr(s.subtotal)}</p>
-          {s.transport_name && (
-            <p className="text-sm">
-              {s.transport_name} · LR {s.lr_number}{' '}
-              {s.lr_photo_url && (
-                <a href={s.lr_photo_url} target="_blank" rel="noreferrer">
-                  photo
-                </a>
-              )}
-            </p>
-          )}
-          {s.cancel_reason && <p className="text-sm text-maroon">Cancelled: {s.cancel_reason} (refund this part)</p>}
-        </Card>
-      ))}
-      <Card>
-        <p className="mb-2 font-semibold">History</p>
-        <ol className="flex flex-col gap-1 text-sm">
-          {(events ?? []).map((e) => (
-            <li key={e.id}>
-              <span className="text-muted">{dateTime(e.created_at)}</span> · {e.status.replace('_', ' ')}
-              {e.note ? ` · ${e.note}` : ''}
-            </li>
-          ))}
-        </ol>
-      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-4">
+          {((subs ?? []) as Sub[]).map((s) => {
+            const idx = STEPS.findIndex((x) => x.key === s.status);
+            return (
+              <Panel
+                key={s.id}
+                title={
+                  <span className="flex items-center gap-2">
+                    <Icon name="store" size={17} /> Shop {s.shop_id}
+                  </span>
+                }
+                action={<Pill tone={TONE[SUB_STATUS[s.status].tone]}>{SUB_STATUS[s.status].label}</Pill>}
+              >
+                {s.status !== 'cancelled' && s.status !== 'awaiting_payment' && (
+                  <ol className="mb-4 grid grid-cols-4 gap-1" aria-label="Progress">
+                    {STEPS.map((step, i) => (
+                      <li key={step.key} className="flex flex-col gap-1">
+                        <span className={`h-1.5 rounded-full ${i <= idx ? 'bg-[#2E8B57]' : 'bg-[#EFEBE4]'}`} />
+                        <span className={`text-[11px] font-semibold ${i <= idx ? 'text-[#1D5A37]' : 'text-muted'}`}>{step.label}</span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <ul className="flex flex-col divide-y divide-[#F0E9DC] text-sm">
+                  {s.order_items.map((it) => (
+                    <li key={it.id} className="flex justify-between gap-3 py-1.5">
+                      <span>
+                        {it.name} <span className="text-muted">× {it.qty}</span>
+                      </span>
+                      <span className="num">{inr(it.price * it.qty)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex justify-between border-t border-dashed border-line pt-2 text-sm">
+                  <span className="text-muted">Subtotal · commission {s.commission_percent}%</span>
+                  <span className="num font-semibold">{inr(s.subtotal)}</span>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  {s.transport_name && (
+                    <span className="flex items-center gap-1.5 rounded-lg bg-[#F7F5F0] px-2.5 py-1.5">
+                      <Icon name="truck" size={15} /> {s.transport_name} · LR <span className="ref font-semibold">{s.lr_number}</span>
+                      {s.lr_photo_url && (
+                        <a href={s.lr_photo_url} target="_blank" rel="noreferrer" className="ml-1 font-medium">
+                          photo
+                        </a>
+                      )}
+                    </span>
+                  )}
+                  {s.invoices && (
+                    <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="btn-ghost min-h-[36px] text-xs">
+                      🧾 {s.invoices.invoice_no}
+                    </a>
+                  )}
+                </div>
+                {s.cancel_reason && (
+                  <p className="mt-3 rounded-lg bg-[#FCEBEB] px-3 py-2 text-sm text-[#8A1717]">
+                    Cancelled: {s.cancel_reason}
+                    {s.refunds ? (s.refunds.status === 'refunded' ? ` · refunded (ref ${s.refunds.reference})` : ' · refund owed') : ''}
+                  </p>
+                )}
+              </Panel>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Panel title="Customer">
+            <KV
+              rows={[
+                ['Name', o.order_type === 'bulk' && o.buyer_shop_name ? `${o.buyer_shop_name} (${o.ship_name})` : o.ship_name],
+                [
+                  'Phone',
+                  <a key="p" href={`tel:${o.ship_phone}`} className="num">
+                    {o.ship_phone}
+                  </a>,
+                ],
+                ['Deliver to', `${o.ship_address}, ${o.ship_city}, ${o.ship_state} ${o.ship_pincode}`],
+                ...(o.buyer_gstin ? [['GSTIN', <span key="g" className="ref">{o.buyer_gstin}</span>] as [string, React.ReactNode]] : []),
+              ]}
+            />
+          </Panel>
+          <Panel title="Payment">
+            <KV
+              rows={[
+                ['Method', o.payment_method === 'bank_transfer' ? 'Bank transfer' : 'UPI'],
+                [
+                  o.payment_method === 'bank_transfer' ? 'Bank reference' : 'UTR',
+                  o.utr ? (
+                    <span key="u" className="flex flex-wrap items-center gap-2">
+                      <span className="ref">{o.utr.replace(/(.{4})(?=.)/g, '$1 ')}</span>
+                      <CopyButton value={o.utr} />
+                    </span>
+                  ) : (
+                    '—'
+                  ),
+                ],
+                ['Submitted', o.payment_submitted_at ? dateTime(o.payment_submitted_at) : '—'],
+                ...(o.admin_note ? [['Note', o.admin_note] as [string, React.ReactNode]] : []),
+              ]}
+            />
+          </Panel>
+          <Panel title="Timeline">
+            <ol className="relative flex flex-col gap-3 border-l-2 border-[#EFEBE4] pl-4 text-sm">
+              {(events ?? []).map((e) => (
+                <li key={e.id} className="relative">
+                  <span className="absolute -left-[23px] top-1 h-3 w-3 rounded-full border-2 border-white bg-gold shadow" aria-hidden="true" />
+                  <p className="font-medium capitalize text-navy">{e.status.replace(/_/g, ' ')}</p>
+                  <p className="text-xs text-muted">
+                    {dateTime(e.created_at)}
+                    {e.note ? ` · ${e.note}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+        </div>
+      </div>
     </div>
   );
 }

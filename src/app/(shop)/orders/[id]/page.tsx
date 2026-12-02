@@ -25,6 +25,8 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
     ? await supabase.from('pickup_otps').select('*').in('sub_order_id', subIds)
     : { data: [] as { sub_order_id: string; otp: string }[] };
   const otp = new Map((otps ?? []).map((x) => [x.sub_order_id, x.otp]));
+  const { data: invs } = await supabase.from('invoices').select('id, sub_order_id, invoice_no').eq('order_id', o.id);
+  const invoiceOf = new Map((invs ?? []).map((i) => [i.sub_order_id as string, i as { id: string; invoice_no: string }]));
   const st = ORDER_STATUS[o.status];
   const paying = o.status === 'payment_pending' || o.status === 'payment_submitted';
 
@@ -71,6 +73,11 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
               <span>Subtotal</span>
               <span className="font-semibold">{inr(s.subtotal)}</span>
             </div>
+            {invoiceOf.get(s.id) && (
+              <a href={`/invoice/${invoiceOf.get(s.id)!.id}`} target="_blank" rel="noreferrer" className="btn-ghost min-h-[44px] w-fit text-sm">
+                🧾 Invoice {invoiceOf.get(s.id)!.invoice_no}
+              </a>
+            )}
             {s.status !== 'cancelled' && s.status !== 'awaiting_payment' && (
               <ol className="flex gap-1" aria-label="Progress">
                 {STEPS.map((step, i) => (

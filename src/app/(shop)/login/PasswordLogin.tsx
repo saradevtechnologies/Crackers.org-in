@@ -12,7 +12,8 @@ import { passwordLogin } from './actions';
 export function PasswordLogin({ kind }: { kind: 'staff' | 'bulk' }) {
   const t = useT();
   const router = useRouter();
-  const next = safeNext(useSearchParams().get('next'));
+  const rawNext = useSearchParams().get('next');
+  const next = safeNext(rawNext);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -23,7 +24,8 @@ export function PasswordLogin({ kind }: { kind: 'staff' | 'bulk' }) {
       setError(null);
       const r = await passwordLogin(String(f.get('email')), String(f.get('password')), kind);
       if (r.error) return setError(r.error);
-      router.replace(next);
+      // No specific destination → admins to /admin, sellers to /seller
+      router.replace(rawNext && next !== '/' ? next : r.home ?? '/');
       router.refresh();
     });
   };
@@ -42,6 +44,7 @@ export function PasswordLogin({ kind }: { kind: 'staff' | 'bulk' }) {
       </button>
       <div className="flex flex-col items-center gap-2 text-sm">
         <Link href="/forgot-password">{t('pw.forgot')}</Link>
+        {kind === 'staff' && <Link href="/forgot-password?first=1">{t('pw.firstTime')}</Link>}
         {kind === 'bulk' && <Link href="/bulk/apply">{t('pw.notApplied')}</Link>}
         <Link href={`/login?next=${encodeURIComponent(next)}`} className="text-muted">
           {t('pw.customerLink')}

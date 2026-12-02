@@ -3,6 +3,16 @@ import { createClient } from '@/lib/supabase/server';
 
 export const DEFAULT_BULK_MIN = 500000;
 
+/** Printed on every invoice (invoices are issued by crackers.org.in, not the seller). */
+export interface InvoiceBusiness {
+  name: string;
+  gstin: string;
+  address: string;
+  phone: string;
+  email: string;
+  prefix: string;
+}
+
 export interface BankDetails {
   account_name: string;
   account_number: string;
