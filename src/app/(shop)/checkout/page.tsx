@@ -17,6 +17,7 @@ export default async function CheckoutPage() {
   ]);
   return (
     <CheckoutForm
+      whatsapp={profile.whatsapp_opt_in ?? null}
       blocked={areas ?? []}
       bulk={
         bulkActive && bulk

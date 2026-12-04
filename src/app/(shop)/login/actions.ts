@@ -7,7 +7,6 @@ import { t } from '@/lib/copy';
 import { clear, clientIp, limit, record, usage } from '@/lib/rate-limit';
 import { emailHasLogin } from '@/lib/account-lookup';
 import { EMAIL_RE } from '@/lib/validate';
-import { homeFor } from '@/lib/auth';
 import type { Profile } from '@/lib/types';
 
 const MAX_FAILS = 5;
@@ -32,7 +31,7 @@ export async function passwordLogin(emailRaw: string, password: string, kind: 's
   if (!error) {
     await clear(key);
     const { data: profile } = await supabase.from('profiles').select('role').eq('id', data.user.id).maybeSingle();
-    return { ok: true, home: homeFor(profile as { role: Profile['role'] } | null) };
+    return { ok: true, role: (profile?.role as Profile['role'] | undefined) ?? null };
   }
 
   if (error.status === 429) return { error: t('pw.locked', lang) };
@@ -46,7 +45,7 @@ export async function passwordLogin(emailRaw: string, password: string, kind: 's
   }
   // Tell people when the email has no login at all (limited per IP so it can't be used to test lists of emails).
   const rl = await limit([{ key: `nouser_ip:${clientIp()}`, max: 30, windowSec: 3600 }]);
-  if (rl.ok && !(await emailHasLogin(email).catch(() => true))) return { error: t('auth.noUser', lang) };
+  if (rl.ok && !(await emailHasLogin(email).catch(() => true))) return { error: t('auth.noUser', lang), noUser: true };
   return { error: t('pw.wrong', lang) };
 }
 

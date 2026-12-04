@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { flushWhatsappQueue } from '@/lib/whatsapp';
+import { runWhatsappHealth } from '@/lib/whatsapp-health';
 import { inr } from '@/lib/format';
 
 /**
@@ -55,5 +56,6 @@ export async function GET(req: Request) {
     await db.rpc('queue_message', { p_phone: o.phone, p_name: o.full_name ?? 'Owner', p_text: text });
   }
   await flushWhatsappQueue();
+  await runWhatsappHealth().catch(() => null);
   return Response.json({ ok: true, sentTo: owners.data?.length ?? 0 });
 }

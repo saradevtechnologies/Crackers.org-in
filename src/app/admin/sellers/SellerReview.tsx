@@ -9,7 +9,7 @@ const CHECKS = ['Licence copy is clear and readable', 'Licence number matches th
 const REASONS = ['Licence copy unclear', 'Licence expired', "GSTIN doesn't match", 'Licence number does not match'];
 
 /** Approve only after ticking the checklist; reject or suspend with a reason that is sent to the seller. */
-export function SellerReview({ id, status, name, expired }: { id: string; status: SellerStatus; name: string; expired: boolean }) {
+export function SellerReview({ id, status, name, expired, emailUnverified = false }: { id: string; status: SellerStatus; name: string; expired: boolean; emailUnverified?: boolean }) {
   const [ticked, setTicked] = useState<boolean[]>(CHECKS.map(() => false));
   const [mode, setMode] = useState<null | 'rejected' | 'suspended'>(null);
   const [reason, setReason] = useState(expired ? 'Licence expired' : REASONS[0]);
@@ -50,12 +50,17 @@ export function SellerReview({ id, status, name, expired }: { id: string; status
         </fieldset>
       )}
 
+      {emailUnverified && status !== 'approved' && (
+        <p className="rounded-lg bg-gold-light px-3 py-2 text-sm text-gold-text">
+          Waiting for the seller to verify their email. You can approve after they click the link we emailed them; you can still reject.
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
         {status !== 'approved' && (
           <button
             className="btn-green"
-            disabled={pending || (status === 'pending' && !ticked.every(Boolean))}
-            title={status === 'pending' && !ticked.every(Boolean) ? 'Tick every check first' : undefined}
+            disabled={pending || emailUnverified || (status === 'pending' && !ticked.every(Boolean))}
+            title={emailUnverified ? 'The seller has not verified their email yet' : status === 'pending' && !ticked.every(Boolean) ? 'Tick every check first' : undefined}
             onClick={() => run('approved', '', `${name} is approved. The seller was told on WhatsApp.`)}
           >
             {status === 'suspended' ? 'Reactivate' : 'Approve'}

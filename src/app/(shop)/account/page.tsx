@@ -15,7 +15,7 @@ export default async function AccountPage() {
     <div className="mx-auto flex max-w-xl flex-col gap-4">
       <PageTitle title={t('account.title')} sub={user.email ?? undefined} />
       <Card>
-        <ProfileForm name={profile.full_name ?? ''} phone={profile.phone ?? user.phone ?? ''} phoneNote={t('account.phoneLocked')} />
+        <ProfileForm name={profile.full_name ?? ''} phone={profile.phone ?? user.phone ?? ''} phoneNote={t('account.phoneLocked')} whatsapp={profile.whatsapp_opt_in !== false} />
       </Card>
       {bulk && (
         <div id="bulk" className="scroll-mt-24">

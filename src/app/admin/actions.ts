@@ -93,7 +93,7 @@ export async function markNotification(id: number, status: 'sent' | 'queued') {
   const supabase = createClient();
   const { error } = await supabase
     .from('notifications')
-    .update({ status, sent_at: status === 'sent' ? new Date().toISOString() : null })
+    .update(status === 'sent' ? { status, sent_at: new Date().toISOString() } : { status, sent_at: null, error: null, attempts: 0, wa_message_id: null, delivered_at: null, read_at: null })
     .eq('id', id);
   if (error) return { error: errMsg(error) };
   revalidatePath('/admin', 'layout');
@@ -221,9 +221,9 @@ async function removeUserFolder(bucket: string, userId: string) {
  * invoices or payouts. Removes the shop, its products, its files and, unless it's also an admin's
  * login or a customer's with orders, the login itself, so the email and mobile can be used again.
  */
-export async function deleteSellerCompletely(sellerId: string, confirm: string) {
+export async function deleteSellerCompletely(sellerId: string, confirm: string, reason: string) {
   const supabase = createClient();
-  const { data, error } = await supabase.rpc('admin_delete_seller', { p_seller_id: sellerId, p_confirm: confirm });
+  const { data, error } = await supabase.rpc('admin_delete_seller', { p_seller_id: sellerId, p_confirm: confirm, p_reason: reason });
   if (error) return { error: errMsg(error) };
   const r = data as { user_id: string; remove_login: boolean; shop_id: string };
 

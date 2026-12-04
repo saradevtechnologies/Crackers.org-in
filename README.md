@@ -19,6 +19,12 @@ A marketplace for licensed Sivakasi firecracker sellers. Customers browse and or
    7. `supabase/migrations/0007_account_security.sql`: locks the shop mobile, UPI and payout bank account (changes go through owner approval) and the mobile used for reset codes.
    8. `supabase/migrations/0008_first_password.sql`: removes a helper from an earlier version (safe to run, also done by 0009).
    9. `supabase/migrations/0009_delete_seller.sql`: lets owners delete a test seller completely (shop, products, files and login). Shops with orders or payouts can't be deleted.
+   10. `supabase/migrations/0010_delete_seller_reason.sql`: optional reason when deleting a seller, kept in the activity log.
+   11. `supabase/migrations/0011_seller_referrals.sql`: seller referrals and duplicate checks on shop registration.
+   12. `supabase/migrations/0012_whatsapp_orders.sql`: order details on WhatsApp, delivery status and health check.
+   13. `supabase/migrations/0013_business_details.sql`: business address and contact details.
+   14. `supabase/migrations/0014_quick_order_photos.sql`: up to 3 product photos (1 required to list), pieces per box, offers, Hindi category names and speed indexes.
+   15. `supabase/migrations/0015_seller_self_signup.sql`: self-registered shops must verify their email before an admin can approve them.
 3. Do every step in **[Supabase dashboard setup for bulk buyers & OTP](#supabase-dashboard-setup-for-bulk-buyers--otp)** below. Phone login, invites and password resets don't work until you do.
 
 ## 2. Run the app

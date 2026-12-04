@@ -104,8 +104,10 @@ type ConfirmOpts = {
   tone?: 'primary' | 'danger' | 'success';
   /** Ask for a reason: preset chips plus "Other". */
   reason?: { label: string; presets?: string[]; placeholder?: string };
+  /** Ask for one typed value. `mustMatch` keeps the confirm button off until it's typed exactly. */
+  input?: { label: string; placeholder?: string; multiline?: boolean; optional?: boolean; mustMatch?: string };
 };
-type Pending = ConfirmOpts & { resolve: (v: false | true | string) => void };
+type Pending = ConfirmOpts & { id: number; resolve: (v: false | true | string) => void };
 
 const ConfirmCtx = createContext<(o: ConfirmOpts) => Promise<false | true | string>>(async () => false);
 export const useConfirm = () => useContext(ConfirmCtx);
@@ -130,7 +132,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       new Promise<false | true | string>((resolve) => {
         setPicked(o.reason?.presets?.[0] ?? (o.reason ? 'other' : ''));
         setOther('');
-        setPending({ ...o, resolve });
+        setPending({ ...o, id: ++seq.current, resolve });
       }),
     [],
   );
@@ -149,6 +151,11 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => setToasts((x) => x.filter((y) => y.id !== item.id)), item.action ? 6000 : 3500);
   }, []);
 
+  const input = pending?.input;
+  const inputOk = !input || (input.mustMatch ? other.trim().toUpperCase() === input.mustMatch.toUpperCase() : input.optional || !!other.trim());
+  const submitInput = () => {
+    if (input && inputOk) close(other.trim());
+  };
   const reasonValue = pending?.reason ? (picked === 'other' ? other.trim() : picked) : '';
   const toneCls = pending?.tone === 'danger' ? 'btn-primary' : pending?.tone === 'success' ? 'btn-green' : 'btn-primary';
 
@@ -157,6 +164,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
       <ToastCtx.Provider value={toast}>
         {children}
         <Dialog
+          key={pending?.id ?? 0}
           open={!!pending}
           onClose={() => close(false)}
           title={pending?.title}
@@ -167,10 +175,10 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               </button>
               <button
                 type="button"
-                data-autofocus={pending?.reason ? undefined : true}
+                data-autofocus={pending?.reason || input ? undefined : true}
                 className={`${toneCls} min-h-[48px] sm:min-w-[140px]`}
-                disabled={!!pending?.reason && !reasonValue}
-                onClick={() => close(pending?.reason ? reasonValue : true)}
+                disabled={(!!pending?.reason && !reasonValue) || !inputOk}
+                onClick={() => (input ? submitInput() : close(pending?.reason ? reasonValue : true))}
               >
                 {pending?.confirmLabel ?? 'Confirm'}
               </button>
@@ -178,6 +186,28 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
           }
         >
           {pending?.body && <div className="flex flex-col gap-2">{pending.body}</div>}
+          {input && (
+            <label className="mt-3 flex flex-col gap-2 text-sm font-medium text-navy">
+              {input.label}
+              {input.multiline ? (
+                <textarea className="input min-h-[72px] py-2 font-normal" maxLength={500} placeholder={input.placeholder} value={other} onChange={(e) => setOther(e.target.value)} />
+              ) : (
+                <input
+                  className="input h-12 font-normal"
+                  autoComplete="off"
+                  placeholder={input.placeholder}
+                  value={other}
+                  onChange={(e) => setOther(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      submitInput();
+                    }
+                  }}
+                />
+              )}
+            </label>
+          )}
           {pending?.reason && (
             <fieldset className="mt-3 flex flex-col gap-2">
               <legend className="mb-2 text-sm font-medium text-navy">{pending.reason.label}</legend>

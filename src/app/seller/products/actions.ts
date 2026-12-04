@@ -16,7 +16,9 @@ export interface ProductInput {
   is_green: boolean;
   in_stock: boolean;
   active: boolean;
-  image_url: string | null;
+  image_urls: string[];
+  pieces_per_box: number | null;
+  offer_text: string | null;
 }
 
 function validate(p: ProductInput) {
@@ -25,6 +27,13 @@ function validate(p: ProductInput) {
   if (p.price > p.mrp) return 'Selling price cannot be more than MRP.';
   if (p.bulk_price !== null && !(p.bulk_price > 0)) return 'Bulk price must be more than 0, or leave it empty.';
   if (p.bulk_price !== null && p.bulk_price > p.price) return 'Bulk price should not be more than the selling price.';
+  if (p.pieces_per_box !== null && !(Number.isInteger(p.pieces_per_box) && p.pieces_per_box >= 1)) return 'Pieces per box must be a whole number, 1 or more.';
+  if ((p.offer_text ?? '').length > 120) return 'Keep the offer under 120 characters.';
+  if (p.image_urls.length > 3) return 'Add up to 3 photos.';
+  // Only photos from our own storage bucket.
+  const base = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/product-images/`;
+  if (p.image_urls.some((u) => !u.startsWith(base))) return 'Upload the photos again.';
+  if (p.active && !p.image_urls.length) return 'Add at least 1 photo, or untick "Listed on the site".';
   return null;
 }
 
@@ -49,7 +58,7 @@ export async function saveProduct(id: string | null, input: ProductInput) {
   const { supabase, id: sid } = await sellerId();
   if (!sid) return { error: 'Your shop is not approved yet.' };
   const { bulk_price, ...rest } = input;
-  const row = { ...rest, name: input.name.trim() };
+  const row = { ...rest, name: input.name.trim(), offer_text: input.offer_text?.trim() || null };
   const res = id
     ? await supabase.from('products').update(row).eq('id', id).select('id').single()
     : await supabase.from('products').insert({ ...row, seller_id: sid }).select('id').single();
@@ -81,14 +90,14 @@ export async function importProducts(rows: ProductInput[]) {
   if (!sid) return { error: 'Your shop is not approved yet.' };
   const problems: string[] = [];
   rows.forEach((r, i) => {
-    const bad = validate(r);
+    const bad = validate({ ...r, image_urls: [], active: false });
     if (bad) problems.push(`Row ${i + 2}: ${bad}`);
   });
   if (problems.length) return { error: problems.slice(0, 8).join(' ') };
   if (rows.length > 1000) return { error: 'Upload at most 1,000 products at a time.' };
   const { data: inserted, error } = await supabase
     .from('products')
-    .insert(rows.map(({ bulk_price: _b, ...r }) => ({ ...r, seller_id: sid })))
+    .insert(rows.map(({ bulk_price: _b, ...r }) => ({ ...r, image_urls: [], active: false, seller_id: sid })))
     .select('id');
   if (error || !inserted) return { error: errMsg(error) };
   const bulk = inserted

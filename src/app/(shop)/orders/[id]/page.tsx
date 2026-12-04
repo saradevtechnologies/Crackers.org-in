@@ -9,13 +9,18 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { BankDetails } from '@/lib/settings';
 import { OrderCelebration } from './OrderCelebration';
 import { CancelOrder } from './CancelOrder';
+import { WhatsappCard } from './WhatsappCard';
+import { orderMessage } from '@/lib/order-whatsapp';
+import { waLink, whatsappMode } from '@/lib/whatsapp';
+import { siteUrl } from '@/lib/bulk';
+import { MOBILE_RE, maskPhone, tenDigits } from '@/lib/validate';
 
 export const metadata = { title: 'Order' };
 
 const STEPS: SubOrderStatus[] = ['confirmed', 'packed', 'dispatched', 'delivered'];
 
 export default async function OrderPage({ params }: { params: { id: string } }) {
-  const { supabase } = await requireUser(`/orders/${params.id}`);
+  const { supabase, user } = await requireUser(`/orders/${params.id}`);
   const { data: order } = await supabase.from('orders').select('*').eq('id', params.id).maybeSingle();
   if (!order) notFound();
   const o = order as Order;
@@ -30,6 +35,9 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
   const st = ORDER_STATUS[o.status];
   const paying = o.status === 'payment_pending' || o.status === 'payment_submitted';
 
+  const items = ((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
+  const support = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? '';
+
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       <OrderCelebration orderId={o.id} status={o.status} />
@@ -42,6 +50,15 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
         </div>
         <Badge tone={st.tone}>{st.label}</Badge>
       </div>
+
+      <WhatsappCard
+        orderId={o.id}
+        shareHref={waLink('', orderMessage(o, st.label, items, siteUrl()))}
+        helpHref={MOBILE_RE.test(tenDigits(support)) ? waLink(support, `Hi, I need help with order ${o.order_no}.`) : null}
+        masked={maskPhone(o.ship_phone)}
+        status={await messageStatus(o.id)}
+        auto={whatsappMode() === 'cloud' && o.customer_id === user.id}
+      />
 
       {o.status === 'rejected' && <ErrorNote msg={`We could not verify your payment. ${o.admin_note ?? ''} Contact support for help.`} />}
 
@@ -123,6 +140,22 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
       </Card>
     </div>
   );
+}
+
+/** Where the order-details message has got to. Only read after RLS let this user see the order. */
+async function messageStatus(orderId: string) {
+  const { data } = await createAdminClient()
+    .from('notifications')
+    .select('status, delivered_at, read_at')
+    .eq('order_id', orderId)
+    .eq('kind', 'order_details')
+    .order('id', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data) return null;
+  if (data.read_at) return '✓ Read';
+  if (data.delivered_at) return '✓ Delivered';
+  return data.status === 'sent' ? '✓ Sent' : data.status === 'failed' ? 'Not delivered' : 'Waiting to be sent';
 }
 
 /**

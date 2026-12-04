@@ -5,8 +5,10 @@ import { bulkPricesFor } from '@/lib/pricing';
 import { getT } from '@/lib/i18n';
 import type { Product } from '@/lib/types';
 import { discountPct, inr } from '@/lib/format';
-import { ProductImage } from '@/components/ProductCard';
+import { ProductImage } from '@/components/ProductImage';
 import { QtyAdd } from './QtyAdd';
+import { Gallery } from './Gallery';
+import { productFacts, productPhotos } from '@/lib/product-facts';
 import { Badge, Icon } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -14,18 +16,21 @@ export const dynamic = 'force-dynamic';
 export default async function ProductPage({ params }: { params: { id: string } }) {
   const { supabase } = await getSession();
   const t = getT();
-  const { data } = await supabase.from('products').select('*, categories(name, slug)').eq('id', params.id).maybeSingle();
+  // Product, its shop's minimum order and bulk prices in one round of queries.
+  const [{ data }, bulk] = await Promise.all([
+    supabase.from('products').select('*, categories(name, slug), public_shops(min_order)').eq('id', params.id).maybeSingle(),
+    bulkPricesFor([params.id]),
+  ]);
   if (!data) notFound();
-  const p = data as Product & { categories: { name: string; slug: string } | null };
-  const { data: shop } = await supabase.from('public_shops').select('min_order').eq('id', p.seller_id).maybeSingle();
+  const p = data as Product & { categories: { name: string; slug: string } | null; public_shops: { min_order: number } | null };
+  const shop = p.public_shops;
+  const f = productFacts(p);
   const off = discountPct(p.mrp, p.price);
-  // Only fetched for active bulk buyers; everyone else never receives a bulk price.
-  const bulk = await bulkPricesFor([p.id]);
   const bulkPrice = bulk?.get(p.id) ?? null;
 
   return (
     <div className="grid gap-6 md:grid-cols-2">
-      <ProductImage src={p.image_url} alt={p.name} className="aspect-square w-full" />
+      <Gallery photos={productPhotos(p)} name={p.name} />
       <div className="flex flex-col gap-4">
         {p.categories && (
           <Link href={`/products?cat=${p.categories.slug}`} className="text-sm">
@@ -61,6 +66,26 @@ export default async function ProductPage({ params }: { params: { id: string } }
             </p>
             {bulk && <p className="rounded-xl bg-[#EFEBE4] px-3 py-2 text-sm text-[#4A4238]">{t('price.noBulk')}</p>}
           </>
+        )}
+        <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          {(
+            [
+              ['Price per box', inr(f.box)],
+              ['Pieces in a box', f.pieces ? String(f.pieces) : '—'],
+              ['Price per piece', f.perPiece !== null ? inr(f.perPiece) : '—'],
+              ['MRP per box', inr(f.mrp)],
+            ] as const
+          ).map(([k, v]) => (
+            <div key={k} className="rounded-xl border border-line bg-white p-3">
+              <dt className="text-xs text-muted">{k}</dt>
+              <dd className="font-semibold text-navy">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        {(p.offer_text || f.off > 0) && (
+          <p className="rounded-xl bg-gold-light px-3 py-2 text-sm font-medium text-gold-text">
+            🎁 {[f.off > 0 ? `${f.off}% off MRP` : '', p.offer_text ?? ''].filter(Boolean).join(' · ')}
+          </p>
         )}
         {p.pack_info && (
           <div className="rounded-2xl border border-line bg-white p-4 text-sm">

@@ -2,14 +2,23 @@ import 'server-only';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
+import { homeForRole } from '@/lib/landing';
 import type { BulkApplication, Profile, Seller } from '@/lib/types';
+
+export interface SessionUser {
+  id: string;
+  email?: string;
+  phone?: string;
+}
 
 /** Cached per request, so the header, banner and page share one lookup. */
 export const getSession = cache(async function getSession() {
   const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims checks the login token's signature locally (the project uses ES256 signing keys), instead of a
+  // round trip to Supabase Auth on every page. Sensitive actions still call auth.getUser() themselves.
+  const { data } = await supabase.auth.getClaims();
+  const c = data?.claims;
+  const user: SessionUser | null = c?.sub ? { id: c.sub, email: (c.email as string | undefined) || undefined, phone: (c.phone as string | undefined) || undefined } : null;
   if (!user) return { supabase, user: null, profile: null as Profile | null };
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
   return { supabase, user, profile: (profile as Profile | null) ?? null };
@@ -36,7 +45,7 @@ export async function requireOwner() {
 
 /** Where someone should land after logging in when they weren't heading anywhere in particular. */
 export function homeFor(profile: Pick<Profile, 'role'> | null) {
-  return profile?.role === 'admin' ? '/admin' : profile?.role === 'seller' ? '/seller' : '/';
+  return homeForRole(profile?.role);
 }
 
 /** Returns the signed-in user's seller row (any status). Redirects if they have none. */

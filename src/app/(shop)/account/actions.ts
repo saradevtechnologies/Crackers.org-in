@@ -13,7 +13,7 @@ export async function updateProfile(_: FormState, f: FormData): Promise<FormStat
   const name = String(f.get('name') ?? '').trim();
   if (name.length < 2) return { error: 'Enter your name.' };
   // The phone number is the login for OTP customers, so it is not changed here.
-  const { error } = await supabase.from('profiles').update({ full_name: name }).eq('id', auth.user.id);
+  const { error } = await supabase.from('profiles').update({ full_name: name, whatsapp_opt_in: f.get('whatsapp') === 'on' }).eq('id', auth.user.id);
   if (error) return { error: errMsg(error) };
   revalidatePath('/account');
   return { ok: 'Saved' };

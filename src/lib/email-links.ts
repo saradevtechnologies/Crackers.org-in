@@ -11,7 +11,9 @@ export const CODE_TYPES: EmailOtpType[] = ['recovery', 'invite'];
 export function destinationFor(type: string | null | undefined, next?: string | null) {
   if (type === 'recovery') return '/auth/reset-verify';
   if (type === 'invite') return '/auth/set-password';
-  return safeNext(next, '/');
+  // Other email logins: /auth/landing sends admins and sellers to their dashboard.
+  const n = safeNext(next, '');
+  return n ? `/auth/landing?next=${encodeURIComponent(n)}` : '/auth/landing';
 }
 
 /** 6 to 10 digits: Supabase's "Email OTP length" setting (default 6). */

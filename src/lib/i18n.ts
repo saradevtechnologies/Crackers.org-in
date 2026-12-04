@@ -6,7 +6,7 @@ export const LANG_COOKIE = 'lang';
 
 /** Language chosen with the header toggle (cookie). Defaults to English. */
 export function getLang(): Lang {
-  return cookies().get(LANG_COOKIE)?.value === 'ta' ? 'ta' : 'en';
+  return cookies().get(LANG_COOKIE)?.value === 'hi' ? 'hi' : 'en';
 }
 
 /** Server-side translator bound to the visitor's language. */

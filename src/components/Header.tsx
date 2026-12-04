@@ -5,6 +5,8 @@ import { LogoMark, Wordmark } from './Logo';
 import { HeaderShell, MobileTabs, NavLink } from './NavClient';
 import { Icon } from './ui';
 import { LangToggle } from './Lang';
+import { BUSINESS, showPhone, telHref } from '@/lib/business';
+import { getT } from '@/lib/i18n';
 
 export { MobileTabs };
 
@@ -36,6 +38,7 @@ function OfferStrip() {
 
 export async function Header() {
   const { profile } = await getSession();
+  const t = getT();
   return (
     <>
       <OfferStrip />
@@ -52,41 +55,44 @@ export async function Header() {
           >
             <Icon name="search" className="transition-colors group-focus-within:text-maroon" />
             <label htmlFor="hq" className="sr-only">
-              Search
+              {t('nav.searchBtn')}
             </label>
             <input
               id="hq"
               name="q"
-              placeholder="Search crackers, gift boxes, shop ID"
+              placeholder={t('nav.search')}
               className="h-full min-w-0 flex-1 bg-transparent text-sm text-navy outline-none placeholder:text-[#A39787]"
             />
             <button type="submit" className="btn-gold min-h-[36px] rounded-full px-4 text-xs">
-              Search
+              {t('nav.searchBtn')}
             </button>
           </form>
 
           <nav className="ml-auto flex items-center gap-5 text-sm md:ml-0">
             <NavLink href="/products" className="hidden sm:inline">
-              Shop
+              {t('nav.shop')}
+            </NavLink>
+            <NavLink href="/quick-order" className="hidden sm:inline">
+              {t('nav.quick')}
             </NavLink>
             {profile ? (
               <>
-                {profile.role === 'admin' && <NavLink href="/admin">Admin</NavLink>}
-                {profile.role === 'seller' && <NavLink href="/seller">Seller panel</NavLink>}
+                {profile.role === 'admin' && <NavLink href="/admin">{t('nav.admin')}</NavLink>}
+                {profile.role === 'seller' && <NavLink href="/seller">{t('nav.seller')}</NavLink>}
                 <NavLink href="/orders" className="hidden sm:inline">
-                  Orders
+                  {t('nav.orders')}
                 </NavLink>
                 <NavLink href="/account" className="hidden sm:inline">
-                  Account
+                  {t('nav.account')}
                 </NavLink>
               </>
             ) : (
-              <NavLink href="/login">Sign in</NavLink>
+              <NavLink href="/login">{t('nav.signIn')}</NavLink>
             )}
             <LangToggle />
-            <Link href="/estimate" aria-label="Estimate" className="btn-primary min-h-[40px] rounded-full px-3 sm:px-4">
+            <Link href="/estimate" aria-label={t('nav.estimate')} className="btn-primary min-h-[40px] rounded-full px-3 sm:px-4">
               <Icon name="file" size={17} />
-              <span className="hidden sm:inline">Estimate</span>
+              <span className="hidden sm:inline">{t('nav.estimate')}</span>
               <EstimateCount />
             </Link>
           </nav>
@@ -130,6 +136,29 @@ export function Footer() {
             Privacy
           </Link>
         </div>
+        <address className="flex max-w-xs flex-col gap-1.5 not-italic">
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[#F3D99A]">Contact us</p>
+          <p className="font-medium text-white">{BUSINESS.name}</p>
+          {BUSINESS.addressLines.map((l) => (
+            <span key={l}>{l}</span>
+          ))}
+          <span>
+            {BUSINESS.phones.map((p, i) => (
+              <span key={p}>
+                {i > 0 && ' / '}
+                <a href={telHref(p)} className="text-[#C9D2E3] hover:text-white">
+                  {showPhone(p)}
+                </a>
+              </span>
+            ))}
+          </span>
+          <a href={`mailto:${BUSINESS.email}`} className="text-[#C9D2E3] hover:text-white">
+            {BUSINESS.email}
+          </a>
+          <Link href="/contact" className="text-[#C9D2E3] hover:text-white">
+            Contact page
+          </Link>
+        </address>
       </div>
       <div className="border-t border-white/10 py-4 text-center text-xs text-[#8D9AB5]">
         Celebrate safely. Burst crackers in open spaces, with a bucket of water nearby.

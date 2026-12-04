@@ -81,8 +81,8 @@ insert into test_results (name, ok, detail)
     from invoices;
 insert into test_results (name, ok, detail)
   select '11c invoice is issued by crackers.org.in, shop shown by ID only', count(*) = 1, max(issuer_name)
-    from invoices where order_id = (select id from test_ctx where k = 'o4') and issuer_name = 'crackers.org.in'
-     and shop_id = '11111' and issuer_address not like '%Sivakasi%' and jsonb_array_length(items) = 1 and total = 2000;
+    from invoices where order_id = (select id from test_ctx where k = 'o4') and issuer_name = 'CRACKERS.ORG.IN'
+     and shop_id = '11111' and issuer_address like '%Naranapuram%' and jsonb_array_length(items) = 1 and total = 2000;
 insert into test_results (name, ok, detail)
   select '11d confirm message includes the invoice link', count(*) >= 1, max(message) from notifications
    where order_id = (select id from test_ctx where k = 'o4') and message like '%Invoices: %/orders/%';

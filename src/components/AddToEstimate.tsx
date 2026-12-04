@@ -5,11 +5,13 @@ import type { Product } from '@/lib/types';
 import { estimate } from '@/lib/estimate';
 import { sparkleBurst } from '@/lib/effects';
 import { Icon } from './ui';
+import { useT } from './Lang';
 
 export function AddToEstimate({ product, compact, qty = 1 }: { product: Product; compact?: boolean; qty?: number }) {
   const [added, setAdded] = useState(false);
+  const t = useT();
   if (!product.in_stock) {
-    return <span className="text-xs font-medium text-muted">Out of stock</span>;
+    return <span className="text-xs font-medium text-muted">{t('card.out')}</span>;
   }
   return (
     <button
@@ -26,7 +28,7 @@ export function AddToEstimate({ product, compact, qty = 1 }: { product: Product;
             name: product.name,
             price: Number(product.price),
             mrp: Number(product.mrp),
-            image: product.image_url,
+            image: product.image_urls?.[0] ?? product.image_url,
           },
           qty,
         );
@@ -39,12 +41,12 @@ export function AddToEstimate({ product, compact, qty = 1 }: { product: Product;
       {added ? (
         <span key="added" className="flex animate-pop items-center gap-1">
           <Icon name="check" size={compact ? 14 : 18} />
-          Added
+          {t('card.added')}
         </span>
       ) : (
         <span key="add" className="flex items-center gap-1">
           {compact && <span aria-hidden="true" className="text-sm leading-none">+</span>}
-          {compact ? 'Add' : 'Add to estimate'}
+          {compact ? t('card.add') : t('card.addLong')}
         </span>
       )}
     </button>

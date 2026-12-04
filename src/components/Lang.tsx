@@ -20,7 +20,7 @@ export function useT() {
   return useCallback((key: MsgKey, vars?: Record<string, string | number>) => translate(key, lang, vars), [lang]);
 }
 
-/** Small EN / தமிழ் switch. Stores the choice in a cookie for a year. */
+/** Small English / हिन्दी switch. Stores the choice in a cookie for a year. */
 export function LangToggle({ className = '' }: { className?: string }) {
   const lang = useLang();
   const router = useRouter();
@@ -30,7 +30,7 @@ export function LangToggle({ className = '' }: { className?: string }) {
       type="button"
       aria-label={t('lang.switchLabel')}
       onClick={() => {
-        document.cookie = `lang=${lang === 'en' ? 'ta' : 'en'}; path=/; max-age=31536000; samesite=lax`;
+        document.cookie = `lang=${lang === 'en' ? 'hi' : 'en'}; path=/; max-age=31536000; samesite=lax`;
         router.refresh();
       }}
       className={`min-h-[36px] rounded-full border border-line bg-white px-3 text-xs font-medium text-navy hover:border-gold ${className}`}

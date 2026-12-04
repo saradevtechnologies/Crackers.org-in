@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import type { AuthError } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
@@ -9,6 +9,7 @@ import { ErrorNote, OkNote } from '@/components/ui';
 import { useLang, useT } from '@/components/Lang';
 import { waitText } from '@/lib/copy';
 import { safeNext } from '@/lib/safe-next';
+import { landingFor } from '@/lib/landing';
 import { MOBILE_RE, OTP_RE, tenDigits } from '@/lib/validate';
 
 const RESEND_GAP = 30; // seconds between sends
@@ -51,10 +52,9 @@ function waitFor(list: number[]) {
 function OtpLogin() {
   const t = useT();
   const lang = useLang();
-  const router = useRouter();
   const rawNext = useSearchParams().get('next');
   const next = safeNext(rawNext);
-  const home = useRef('/');
+  const role = useRef<string | null>(null);
 
   const [step, setStep] = useState<Step>('phone');
   const [digits, setDigits] = useState('');
@@ -80,8 +80,8 @@ function OtpLogin() {
   }, [step, phone]);
 
   const finish = () => {
-    router.replace(rawNext && next !== '/' ? next : home.current);
-    router.refresh();
+    // Admins and sellers always land in their dashboard. Full page load, so no page cached while signed out is reused.
+    window.location.assign(landingFor(role.current, rawNext ? next : ''));
   };
 
   const smsError = (e: AuthError) => {
@@ -123,9 +123,10 @@ function OtpLogin() {
       return setError(expired ? t('login.expiredCode') : t('login.wrongCode'));
     }
     const { data: profile } = await supabase.from('profiles').select('full_name, role').eq('id', data.user.id).maybeSingle();
-    home.current = profile?.role === 'admin' ? '/admin' : profile?.role === 'seller' ? '/seller' : '/';
+    role.current = profile?.role ?? null;
+    const staff = role.current === 'admin' || role.current === 'seller';
     setBusy(false);
-    if (!profile?.full_name) return setStep('name');
+    if (!profile?.full_name && !staff) return setStep('name');
     finish();
   };
 

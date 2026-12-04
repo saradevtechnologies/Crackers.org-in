@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test:sql": "node scripts/test-sql.mjs",
     "email:push": "node --env-file=.env.local scripts/push-email-templates.mjs",
-    "test": "node --test src/lib/otp-core.test.ts src/lib/statement-match.test.ts src/lib/phone-gate.test.ts src/lib/money-input.test.ts"
+    "test": "node --test src/lib/otp-core.test.ts src/lib/statement-match.test.ts src/lib/phone-gate.test.ts src/lib/money-input.test.ts src/lib/landing.test.ts src/lib/whatsapp-core.test.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

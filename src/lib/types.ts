@@ -21,10 +21,14 @@ export interface Profile {
   phone: string | null;
   account_type: AccountType;
   admin_level: AdminLevel | null;
+  /** null = never asked. */
+  whatsapp_opt_in?: boolean | null;
 }
 
 export interface Seller {
   id: string;
+  /** Self-registered: must verify the email before an admin can approve (0015). */
+  email_verify_required?: boolean;
   user_id: string;
   shop_id: string;
   company_name: string;
@@ -51,6 +55,8 @@ export interface Category {
   slug: string;
   name: string;
   name_ta: string | null;
+  /** Hindi name (0013). */
+  name_hi?: string | null;
   sort: number;
 }
 
@@ -66,6 +72,12 @@ export interface Product {
   price: number;
   is_green: boolean;
   image_url: string | null;
+  /** Up to 3; the first is the main photo (image_url mirrors it). */
+  image_urls?: string[];
+  /** Pieces in one box/pack; price is per box. */
+  pieces_per_box?: number | null;
+  /** Short offer line, e.g. "Buy 10 boxes, get 1 free". */
+  offer_text?: string | null;
   in_stock: boolean;
   active: boolean;
 }

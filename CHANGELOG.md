@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased — Quick order, product photos, seller sign-up, Hindi
+
+Run `0014_quick_order_photos.sql` after 0013, then `0015_seller_self_signup.sql`.
+
+- Quick order (`/quick-order`): the whole price list on one page, grouped by category, with filters (shop, category, search, green, in stock, offers, sort), MRP, per-box and per-piece rates, a quantity stepper, a running total and each shop's minimum order. Checkout stays locked until every shop's minimum is met.
+- Products: up to 3 photos (1 required before a product can be listed, enforced in the database), pieces per box and an offer line. Product pages show a photo gallery and the per-piece rate. Imported products stay hidden until they have a photo.
+- Seller registration: public `/sell` page and `/sell/start`, the same form as Admin → Add seller. The shop is saved as pending and a verification email is sent; the link verifies the email and lets the seller set a password and log in. Admins can approve only after the email is verified ("Email not verified yet" badge, also enforced in the database). Products can be listed only after approval. Admin → Sellers → "Sign-up link & QR" for sharing.
+- Login: an email with no account now just says so, with links to mobile login and shop registration.
+- Quick order: the minimum-order notice moved from the top of the page into a pop-up shown when the inactive "Continue to checkout" button is tapped.
+- Language: English and Hindi (Tamil removed). Customer pages, menus and category names are translated; admin and seller panels stay in English.
+- Admin: shop filter on every CSV export; activity log no longer links to deleted sellers or orders (shows "deleted" instead of a 404).
+- Speed: sessions are checked locally from the signed token (no Auth round trip per page) and missing foreign-key indexes were added.
+
+## Unreleased — Business address and 2026 price list
+
+Run `0013_business_details.sql` after 0012.
+
+- Business details (CRACKERS.ORG.IN, Naranapuram, Sivakasi - 626189; 93839 99222 / 93803 00300; sales@crackers.org.in) live in `src/lib/business.ts`.
+- Shown in the site footer and on a new `/contact` page; used as the invoice issuer (empty fields only, so edits in Admin → Settings are kept).
+- `data/crackers-price-list-2026.csv`: the 267 products from the 2026 price list, ready for Seller → Products → Import. The price-list code is in each description; MRP = rate.
+
+## Unreleased — Seller referrals, order details on WhatsApp, WhatsApp health check
+
+Run `0011_seller_referrals.sql`, then `0012_whatsapp_orders.sql`, after 0010.
+
+- Refer a seller (seller menu): the new shop confirms by email, an admin approves under Sellers → Referred, then the invite goes out. No shop or login exists before approval.
+- Public shop registration checks mobile, email, GSTIN and licence number for duplicates.
+- Checkout asks whether to send order details on WhatsApp (changeable in Account). Order pages always show a WhatsApp card; shops are told about each paid order.
+- Admin → WhatsApp outbox: health checks, a test message with delivery status, and a warning on every admin page when WhatsApp needs attention.
+- Messages are claimed before sending (no double sends), retried on temporary errors, and marked delivered or read through the webhook.
+
+## Unreleased — Delete seller dialogs and login redirects
+
+Run `supabase/migrations/0010_delete_seller_reason.sql` after 0009.
+
+- Delete seller asks in two separate dialogs: an optional reason (kept in the activity log), then the Shop ID.
+- Admins and sellers always land in their own dashboard after any login (password, mobile OTP, email link), and skip the login pages when already signed in. Links to a page inside their own dashboard still open that page.
+- `safeNext` refuses control characters and backslashes (open-redirect hardening).
+
 ## Unreleased — Password flows fixed
 
 Run `supabase/migrations/0009_delete_seller.sql` (it also removes the helper 0008 added).

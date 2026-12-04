@@ -17,10 +17,13 @@ export function CheckoutForm({
   defaults,
   blocked,
   bulk,
+  whatsapp,
 }: {
   defaults: ShipInput;
   blocked: { kind: string; value: string }[];
   bulk: { gstin: string; shopName: string; ship: ShipInput } | null;
+  /** Last choice; null = never asked. */
+  whatsapp: boolean | null;
 }) {
   const t = useT();
   const lines = useEstimate();
@@ -34,6 +37,7 @@ export function CheckoutForm({
   useEffect(() => {
     if (!touched.current) setShip(isBulk && bulk ? bulk.ship : defaults);
   }, [isBulk]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [wa, setWa] = useState<boolean | null>(whatsapp);
   const [adult, setAdult] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -68,12 +72,14 @@ export function CheckoutForm({
     setError(null);
     if (!/^\d{6}$/.test(ship.pincode.trim())) return setError('Enter a valid 6-digit PIN code.');
     if (!/^\+?\d{10,13}$/.test(ship.phone.replace(/[\s-]/g, ''))) return setError('Enter a valid mobile number.');
+    if (wa === null) return setError('Choose whether you want your order details on WhatsApp.');
     if (!adult) return setError('Confirm that you are 18 or older.');
     start(async () => {
       const res = await placeOrder(
         lines.map((l) => ({ product_id: l.productId, qty: l.qty })),
         ship,
         type,
+        wa,
       );
       if (res.error || !res.orderId) return setError(res.error ?? 'Could not place the order.');
       estimate.clear();
@@ -136,6 +142,24 @@ export function CheckoutForm({
       </div>
 
       {areaBlocked && <ErrorNote msg="Delivery is not available in your area due to local regulations." />}
+
+      <fieldset className="rounded-2xl border-2 border-[#25D366] bg-[#F0FBF4] p-4">
+        <legend className="px-1 text-sm font-semibold text-[#0B5D3B]">💬 Order details on WhatsApp</legend>
+        <p className="mb-3 text-sm text-[#4A4238]">Get your items, total, payment link and dispatch updates on the mobile number above.</p>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              [true, 'Yes, send on WhatsApp'],
+              [false, 'No, thanks'],
+            ] as const
+          ).map(([v, label]) => (
+            <label key={label} className={`flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border bg-white px-4 text-sm font-medium ${wa === v ? 'border-[#128C5A]' : 'border-line'}`}>
+              <input type="radio" name="wa" className="h-4 w-4 accent-leaf" checked={wa === v} onChange={() => setWa(v)} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <label className="flex items-start gap-3 text-sm text-[#4A4238]">
         <input type="checkbox" className="mt-0.5 h-5 w-5 accent-maroon" checked={adult} onChange={(e) => setAdult(e.target.checked)} />

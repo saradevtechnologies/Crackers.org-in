@@ -7,7 +7,7 @@ import { unitPrice, useLivePrices } from '@/lib/use-live-prices';
 import { inr } from '@/lib/format';
 import { COPY } from '@/lib/copy';
 import { useT } from '@/components/Lang';
-import { ProductImage } from '@/components/ProductCard';
+import { ProductImage } from '@/components/ProductImage';
 import { Empty, Icon } from '@/components/ui';
 
 export default function EstimatePage() {

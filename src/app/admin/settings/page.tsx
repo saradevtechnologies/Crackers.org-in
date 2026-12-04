@@ -2,10 +2,29 @@ import Link from 'next/link';
 import { PageHeader } from '@/components/admin/kit';
 import { requireOwner } from '@/lib/auth';
 
+import { BUSINESS, businessAddress } from '@/lib/business';
 import { DEFAULT_BULK_MIN, type BankDetails, type InvoiceBusiness } from '@/lib/settings';
 import { SettingsForm } from './SettingsForm';
 
 export const metadata = { title: 'Settings' };
+
+/** Empty invoice fields fall back to the business details in src/lib/business.ts. */
+function withDefaults(saved: Partial<InvoiceBusiness> | undefined): InvoiceBusiness {
+  const d: InvoiceBusiness = {
+    name: BUSINESS.name,
+    gstin: '',
+    address: businessAddress,
+    phone: BUSINESS.phones.join(' / '),
+    email: BUSINESS.email,
+    prefix: 'CRK',
+  };
+  const out = { ...d };
+  for (const k of Object.keys(d) as (keyof InvoiceBusiness)[]) {
+    const v = String(saved?.[k] ?? '').trim();
+    if (v) out[k] = v;
+  }
+  return out;
+}
 
 export default async function AdminSettings() {
   const { supabase } = await requireOwner();
@@ -30,7 +49,7 @@ export default async function AdminSettings() {
         commission={Number(get('commission_percent') ?? 0)}
         lateDispatch={Number(get('late_dispatch_days') ?? 2)}
         lateDelivery={Number(get('late_delivery_days') ?? 10)}
-        invoice={(get('invoice_business') as InvoiceBusiness | undefined) ?? { name: 'crackers.org.in', gstin: '', address: '', phone: '', email: '', prefix: 'CRK' }}
+        invoice={withDefaults(get('invoice_business') as Partial<InvoiceBusiness> | undefined)}
       />
     </div>
   );

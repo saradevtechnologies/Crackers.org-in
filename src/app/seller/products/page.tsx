@@ -3,7 +3,7 @@ import { requireSeller } from '@/lib/auth';
 import { inr } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Badge, Empty, PageTitle } from '@/components/ui';
-import { ProductImage } from '@/components/ProductCard';
+import { ProductImage } from '@/components/ProductImage';
 import { ProductToggles } from './ProductToggles';
 
 export default async function SellerProducts() {
@@ -56,6 +56,7 @@ export default async function SellerProducts() {
                       <div>
                         <p className="font-medium">{p.name}</p>
                         {p.is_green && <Badge tone="green">Green</Badge>}
+                        {!p.image_url && <Badge tone="red">No photo: add 1 to list it</Badge>}
                       </div>
                     </div>
                   </td>

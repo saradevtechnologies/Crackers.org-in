@@ -8,6 +8,9 @@ import { CopyButton } from '@/components/admin/client';
 import { ActionButton } from '@/components/ActionButton';
 import { Icon } from '@/components/ui';
 import { confirmPayment, rejectPayment } from '../../actions';
+import { orderMessage } from '@/lib/order-whatsapp';
+import { waLink } from '@/lib/whatsapp';
+import { siteUrl } from '@/lib/bulk';
 
 export const metadata = { title: 'Order' };
 
@@ -36,6 +39,8 @@ export default async function AdminOrder({ params }: { params: { id: string } })
   ]);
   const paying = o.status === 'payment_pending' || o.status === 'payment_submitted';
   const st = ORDER_STATUS[o.status];
+  const { data: buyer } = await supabase.from('profiles').select('whatsapp_opt_in').eq('id', o.customer_id).maybeSingle();
+  const items = ((subs ?? []) as Sub[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
 
   return (
     <div className="flex max-w-5xl flex-col gap-4">
@@ -47,6 +52,13 @@ export default async function AdminOrder({ params }: { params: { id: string } })
         sub={`Placed ${dateTime(o.created_at)}${o.confirmed_at ? ` · paid ${dateTime(o.confirmed_at)}` : ''}`}
         actions={
           <>
+            {buyer?.whatsapp_opt_in === false ? (
+              <Pill tone="neutral">No WhatsApp: customer&apos;s choice</Pill>
+            ) : (
+              <a href={waLink(o.ship_phone, `Hi ${o.ship_name},\n\n${orderMessage(o, st.label, items, siteUrl())}`)} target="_blank" rel="noreferrer" className="btn-green">
+                💬 Send details on WhatsApp
+              </a>
+            )}
             {o.order_type === 'bulk' && <Pill tone="info">Bulk order</Pill>}
             <Pill tone={TONE[st.tone]}>{st.label}</Pill>
           </>

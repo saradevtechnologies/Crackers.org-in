@@ -42,7 +42,9 @@ export function CsvImport({ categories }: { categories: Category[] }) {
           is_green: yes(r.is_green),
           in_stock: true,
           active: true,
-          image_url: null,
+          image_urls: [],
+          pieces_per_box: num(r.pieces_per_box),
+          offer_text: r.offer?.trim() || null,
         }));
         if (!out.length) return setError('No rows found. Check that the first row has the column names.');
         setRows(out);
@@ -55,7 +57,7 @@ export function CsvImport({ categories }: { categories: Category[] }) {
     <div className="flex flex-col gap-4">
       <label className="flex cursor-pointer flex-col items-center gap-2 rounded-2xl border border-dashed border-[#B9A57E] bg-white p-8 text-center text-sm">
         <span className="font-medium">Choose CSV file</span>
-        <span className="text-muted">Columns: name, category, mrp, price, bulk_price, pack_info, description, is_green</span>
+        <span className="text-muted">Columns: name, category, mrp, price, bulk_price, pieces_per_box, offer, pack_info, description, is_green. Products are added hidden: add at least 1 photo to list each one.</span>
         <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => e.target.files?.[0] && parse(e.target.files[0])} />
       </label>
       <ErrorNote msg={error} />
@@ -96,7 +98,7 @@ export function CsvImport({ categories }: { categories: Category[] }) {
                 const res = await importProducts(rows);
                 if (res.error) return setError(res.error);
                 setRows([]);
-                setOk(`${res.count} products added. Add photos from the Products page.`);
+                setOk(`${res.count} products added, hidden for now. Add at least 1 photo to each from the Products page to list it.`);
                 router.refresh();
               })
             }

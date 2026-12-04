@@ -4,7 +4,7 @@ import type { Category, Product } from '@/lib/types';
 import { ProductCard } from '@/components/ProductCard';
 import { Empty } from '@/components/ui';
 import { bulkPricesFor } from '@/lib/pricing';
-import { getT } from '@/lib/i18n';
+import { getLang, getT } from '@/lib/i18n';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Shop crackers' };
@@ -57,7 +57,7 @@ export default async function ProductsPage({
         </Link>
         {(cats as Category[] | null)?.map((c) => (
           <Link key={c.id} href={link({ cat: c.slug })} className={chip(cat?.id === c.id)}>
-            {c.name}
+            {getLang() === 'hi' && c.name_hi ? c.name_hi : c.name}
           </Link>
         ))}
       </div>

@@ -18,17 +18,29 @@ function monthStart() {
 }
 
 export default async function Exports() {
-  await requireOwner();
+  const { supabase } = await requireOwner();
+  const { data: shops } = await supabase.from('sellers').select('id, shop_id, company_name').order('shop_id');
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
-      <PageHeader icon="download" title="CSV exports" sub="For your accountant. Opens in Excel or Google Sheets. Dates are inclusive." />
+    <div className="flex max-w-4xl flex-col gap-4">
+      <PageHeader icon="download" title="CSV exports" sub="For your accountant. Opens in Excel or Google Sheets. Dates are inclusive. Pick a shop to export only that shop's rows." />
       {KINDS.map((k) => (
         <form key={k.kind} action={`/admin/exports/${k.kind}`} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 shadow-soft sm:flex-row sm:items-end">
           <div className="flex-1">
             <p className="font-semibold">{k.title}</p>
             <p className="text-sm text-muted">{k.body}</p>
           </div>
+          <label className="flex flex-col gap-1 text-sm">
+            Shop
+            <select name="shop" defaultValue="" className="input h-11 sm:max-w-[12rem]">
+              <option value="">All shops</option>
+              {(shops ?? []).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.shop_id} · {s.company_name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="flex flex-col gap-1 text-sm">
             From
             <input type="date" name="from" defaultValue={monthStart()} className="input h-11" required />

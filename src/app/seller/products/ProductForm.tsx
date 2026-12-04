@@ -2,11 +2,11 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
-import { createClient } from '@/lib/supabase/client';
 import type { Category, Product } from '@/lib/types';
 import { ErrorNote, Field } from '@/components/ui';
 import { MoneyField } from '@/components/MoneyField';
-import { ProductImage } from '@/components/ProductCard';
+import { PhotoSlots } from './PhotoSlots';
+import { productPhotos } from '@/lib/product-facts';
 import { deleteProduct, saveProduct } from './actions';
 import { useConfirm } from '@/components/Feedback';
 
@@ -21,24 +21,10 @@ export function ProductForm({
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const [image, setImage] = useState<string | null>(product?.image_url ?? null);
-  const [uploading, setUploading] = useState(false);
+  // Sample pictures shown for the demo catalogue are not real uploads, so they don't count here.
+  const [photos, setPhotos] = useState<string[]>(product ? productPhotos(product) : []);
   const [pending, start] = useTransition();
   const ask = useConfirm();
-
-  const upload = async (file: File) => {
-    if (file.size > 3 * 1024 * 1024) return setError('Photo must be under 3 MB.');
-    setUploading(true);
-    setError(null);
-    const supabase = createClient();
-    const { data: auth } = await supabase.auth.getUser();
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const path = `${auth.user?.id}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabase.storage.from('product-images').upload(path, file);
-    setUploading(false);
-    if (error) return setError('Photo upload failed. Try again.');
-    setImage(supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl);
-  };
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -56,7 +42,9 @@ export function ProductForm({
         is_green: f.get('is_green') === 'on',
         in_stock: f.get('in_stock') === 'on',
         active: f.get('active') === 'on',
-        image_url: image,
+        image_urls: photos,
+        pieces_per_box: num('pieces_per_box'),
+        offer_text: String(f.get('offer_text') ?? '').trim() || null,
       });
       if (res.error) return setError(res.error);
       router.push('/seller/products');
@@ -66,12 +54,8 @@ export function ProductForm({
 
   return (
     <form onSubmit={submit} className="grid max-w-3xl gap-4 rounded-2xl border border-line bg-white p-5 sm:grid-cols-2">
-      <div className="flex items-center gap-4 sm:col-span-2">
-        <ProductImage src={image} alt="Product photo" className="h-24 w-24 flex-none" />
-        <label className="btn-ghost cursor-pointer">
-          {uploading ? 'Uploading…' : image ? 'Change photo' : 'Upload photo'}
-          <input type="file" accept="image/*" className="sr-only" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-        </label>
+      <div className="sm:col-span-2">
+        <PhotoSlots value={photos} onChange={setPhotos} onError={setError} />
       </div>
       <div className="sm:col-span-2">
         <Field label="Product name" name="name" defaultValue={product?.name} required />
@@ -90,8 +74,19 @@ export function ProductForm({
         </select>
       </div>
       <div />
-      <MoneyField label="MRP (₹)" name="mrp" defaultValue={product?.mrp} required />
-      <MoneyField label="Selling price (₹)" name="price" defaultValue={product?.price} required />
+      <MoneyField label="MRP per box (₹)" name="mrp" defaultValue={product?.mrp} required />
+      <MoneyField label="Selling price per box (₹)" name="price" defaultValue={product?.price} required />
+      <Field
+        label="Pieces in one box"
+        name="pieces_per_box"
+        type="number"
+        min={1}
+        step={1}
+        inputMode="numeric"
+        defaultValue={product?.pieces_per_box ?? ''}
+        hint="Customers see the price per piece from this."
+      />
+      <Field label="Offer (optional)" name="offer_text" maxLength={120} defaultValue={product?.offer_text ?? ''} placeholder="Buy 10 boxes, get 1 free" />
       <div className="sm:col-span-2">
         <MoneyField
           label="Bulk price (₹)"
@@ -127,7 +122,7 @@ export function ProductForm({
         <ErrorNote msg={error} />
       </div>
       <div className="flex flex-wrap gap-3 sm:col-span-2">
-        <button className="btn-primary" disabled={pending || uploading}>
+        <button className="btn-primary" disabled={pending}>
           {pending ? 'Saving…' : 'Save product'}
         </button>
         {product && (

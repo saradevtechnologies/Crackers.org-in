@@ -6,6 +6,7 @@ import { waLink, whatsappMode } from '@/lib/whatsapp';
 import { Badge, Empty, } from '@/components/ui';
 import { ActionButton } from '@/components/ActionButton';
 import { markNotification, sendQueuedNow } from '../actions';
+import { StatusPanel } from './StatusPanel';
 
 export default async function Outbox({ searchParams }: { searchParams: { tab?: string } }) {
   const { supabase } = await requireAdmin();
@@ -13,7 +14,7 @@ export default async function Outbox({ searchParams }: { searchParams: { tab?: s
   const { data } = await supabase
     .from('notifications')
     .select('*')
-    .eq('status', tab)
+    .in('status', tab === 'queued' ? ['queued', 'sending'] : [tab])
     .order('id', { ascending: tab === 'queued' })
     .limit(200);
   const mode = whatsappMode();
@@ -29,6 +30,7 @@ export default async function Outbox({ searchParams }: { searchParams: { tab?: s
         }
         actions={mode === 'cloud' ? <ActionButton action={sendQueuedNow} label="Send queued now" className="btn-primary" /> : undefined}
       />
+      <StatusPanel />
       <div className="mb-4 flex gap-2">
         {(['queued', 'failed', 'sent'] as const).map((t) => (
           <Link
@@ -50,11 +52,12 @@ export default async function Outbox({ searchParams }: { searchParams: { tab?: s
                 <p className="font-medium">
                   {n.to_name} · {n.to_phone} <span className="font-normal text-muted">· {dateTime(n.created_at)}</span>
                 </p>
-                <p className="text-[#4A4238]">{n.message}</p>
+                <p className="whitespace-pre-line text-[#4A4238]">{n.message}</p>
                 {n.error && <p className="text-xs text-maroon">{n.error}</p>}
               </div>
               <div className="flex flex-wrap gap-2">
-                {tab !== 'sent' && (
+                {n.status === 'sending' && <Badge tone="gold">Sending</Badge>}
+                {tab !== 'sent' && n.status !== 'sending' && (
                   <>
                     <a href={waLink(n.to_phone, n.message)} target="_blank" rel="noreferrer" className="btn-green min-h-[36px]">
                       Open WhatsApp
@@ -65,7 +68,7 @@ export default async function Outbox({ searchParams }: { searchParams: { tab?: s
                 {tab === 'failed' && (
                   <ActionButton action={markNotification.bind(null, n.id, 'queued')} label="Retry" className="btn-ghost min-h-[36px]" />
                 )}
-                {tab === 'sent' && <Badge tone="green">Sent</Badge>}
+                {tab === 'sent' && <Badge tone="green">{n.read_at ? 'Read' : n.delivered_at ? 'Delivered' : 'Sent'}</Badge>}
               </div>
             </div>
           ))}

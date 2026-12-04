@@ -17,7 +17,7 @@ export interface NewSellerInput {
   upi_id: string;
 }
 
-const LICENCE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+export const LICENCE_TYPES: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
 
 export type SellerUniqueField = 'email' | 'mobile' | 'gst_number' | 'licence_number';
 const FIELD_LABEL: Record<SellerUniqueField, string> = {
@@ -48,7 +48,7 @@ export async function sellerFieldTaken(field: SellerUniqueField, value: string):
   const admin = createAdminClient();
   let q = admin.from('sellers').select('shop_id, company_name, status').limit(1);
   if (field === 'email') q = q.ilike('email', exactI(value));
-  else if (field === 'mobile') q = q.eq('contact_phone', value);
+  else if (field === 'mobile') q = q.like('contact_phone', `%${value.slice(-10)}`);
   else if (field === 'gst_number') q = q.ilike('gst_number', exactI(value));
   else q = q.ilike('licence_number', exactI(value));
   const { data, error } = await q;
@@ -59,13 +59,9 @@ export async function sellerFieldTaken(field: SellerUniqueField, value: string):
   return `${FIELD_LABEL[field]} is already used by ${s.company_name}, Shop ${s.shop_id}${status}.`;
 }
 
-/**
- * Admin adds a seller who is approved straight away.
- * Login: always the mobile number (SMS OTP); plus an email invite to set a password when an email is given.
- * An existing login with the same mobile or email is reused, never duplicated.
- */
-export async function createSellerByAdmin(raw: NewSellerInput, licence: File | null) {
-  const v = {
+/** Trims and normalises the form values the way they're stored. */
+export function cleanSellerInput(raw: NewSellerInput) {
+  return {
     ...raw,
     company_name: raw.company_name.trim(),
     owner_name: raw.owner_name.trim(),
@@ -75,15 +71,48 @@ export async function createSellerByAdmin(raw: NewSellerInput, licence: File | n
     address: raw.address.trim(),
     licence_number: raw.licence_number.trim(),
   };
-  if (!v.company_name || !v.owner_name || !v.address || !v.licence_number) return { error: 'Fill in shop name, owner, address and licence number.' };
-  if (!MOBILE_RE.test(v.mobile)) return { error: 'Enter a 10-digit mobile number. The seller logs in with it.' };
-  if (v.email && !EMAIL_RE.test(v.email)) return { error: 'That email looks wrong. Leave it empty if the seller has none.' };
-  if (!GSTIN_RE.test(v.gst_number)) return { error: 'GSTIN has 15 letters and numbers, like 33ABCDE1234F1Z5.' };
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.licence_expiry) || new Date(v.licence_expiry) <= new Date()) return { error: 'The licence must be valid after today.' };
-  const minOrder = Number(String(v.min_order).replace(/,/g, '') || 0);
-  if (!(minOrder >= 0)) return { error: 'Minimum order must be 0 or more.' };
-  if (!licence || !licence.size) return { error: 'Upload the licence copy.' };
-  if (!LICENCE_TYPES[licence.type] || licence.size > 5 * 1024 * 1024) return { error: 'Licence must be a PDF, JPG or PNG under 5 MB.' };
+}
+
+export type SellerInputProblem = 'fill' | 'mobile' | 'email' | 'emailRequired' | 'gst' | 'licDate' | 'min' | 'licFile' | 'licType';
+
+/** The first problem with a shop form (admin Add seller and public registration share these rules), or null. */
+export function sellerInputProblem(v: ReturnType<typeof cleanSellerInput>, licence: Blob | null, opts: { emailRequired?: boolean } = {}): SellerInputProblem | null {
+  if (!v.company_name || !v.owner_name || !v.address || !v.licence_number) return 'fill';
+  if (!MOBILE_RE.test(v.mobile)) return 'mobile';
+  if (opts.emailRequired && !v.email) return 'emailRequired';
+  if (v.email && !EMAIL_RE.test(v.email)) return 'email';
+  if (!GSTIN_RE.test(v.gst_number)) return 'gst';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v.licence_expiry) || new Date(v.licence_expiry) <= new Date()) return 'licDate';
+  if (!(sellerMinOrder(v.min_order) >= 0)) return 'min';
+  if (!licence || !licence.size) return 'licFile';
+  if (!LICENCE_TYPES[licence.type] || licence.size > 5 * 1024 * 1024) return 'licType';
+  return null;
+}
+
+export const sellerMinOrder = (v: string) => Number(String(v).replace(/,/g, '') || 0);
+
+const ADMIN_PROBLEM: Record<SellerInputProblem, string> = {
+  fill: 'Fill in shop name, owner, address and licence number.',
+  mobile: 'Enter a 10-digit mobile number. The seller logs in with it.',
+  emailRequired: 'Enter an email.',
+  email: 'That email looks wrong. Leave it empty if the seller has none.',
+  gst: 'GSTIN has 15 letters and numbers, like 33ABCDE1234F1Z5.',
+  licDate: 'The licence must be valid after today.',
+  min: 'Minimum order must be 0 or more.',
+  licFile: 'Upload the licence copy.',
+  licType: 'Licence must be a PDF, JPG or PNG under 5 MB.',
+};
+
+/**
+ * Admin adds a seller who is approved straight away.
+ * Login: always the mobile number (SMS OTP); plus an email invite to set a password when an email is given.
+ * An existing login with the same mobile or email is reused, never duplicated.
+ */
+export async function createSellerByAdmin(raw: NewSellerInput, licence: Blob | null, note = 'Added by admin') {
+  const v = cleanSellerInput(raw);
+  const problem = sellerInputProblem(v, licence);
+  if (problem || !licence) return { error: ADMIN_PROBLEM[problem ?? 'licFile'] };
+  const minOrder = sellerMinOrder(v.min_order);
 
   const admin = createAdminClient();
   const phone = `+91${v.mobile}`;
@@ -167,7 +196,7 @@ export async function createSellerByAdmin(raw: NewSellerInput, licence: File | n
       upi_id: v.upi_id.trim() || null,
       min_order: minOrder,
       status: 'approved',
-      admin_note: 'Added by admin',
+      admin_note: note,
     })
     .select('id, shop_id')
     .single();

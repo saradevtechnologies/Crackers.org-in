@@ -1,7 +1,10 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { landingFor } from '@/lib/landing';
+import { safeNext } from '@/lib/safe-next';
 
-const PROTECTED = ['/checkout', '/orders', '/account', '/sell', '/seller', '/admin'];
+// /sell is public: signed-out visitors see how to join; the page itself handles signed-in sellers.
+const PROTECTED = ['/checkout', '/orders', '/account', '/seller', '/admin'];
 
 export async function middleware(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -23,9 +26,9 @@ export async function middleware(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Refreshes an expired session and verifies the token locally (ES256 keys): no Auth round trip per request.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   const path = request.nextUrl.pathname;
   if (!user && PROTECTED.some((p) => path === p || path.startsWith(p + '/'))) {
@@ -33,6 +36,16 @@ export async function middleware(request: NextRequest) {
     url.pathname = '/login';
     url.searchParams.set('next', path + request.nextUrl.search);
     return NextResponse.redirect(url);
+  }
+
+  // Signed-in admins and sellers don't need the login pages: straight to their dashboard.
+  if (user && request.method === 'GET' && (path === '/login' || path.startsWith('/login/'))) {
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
+    if (profile?.role === 'admin' || profile?.role === 'seller') {
+      const to = NextResponse.redirect(new URL(landingFor(profile.role, safeNext(request.nextUrl.searchParams.get('next'), '')), request.url));
+      response.cookies.getAll().forEach((c) => to.cookies.set(c)); // keep a refreshed session
+      return to;
+    }
   }
 
   return response;

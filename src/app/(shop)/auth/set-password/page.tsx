@@ -2,11 +2,12 @@ import { redirect } from 'next/navigation';
 import { getSession } from '@/lib/auth';
 import { getT } from '@/lib/i18n';
 import { resetGate, stepUpVerified } from '@/lib/password-reset';
+import { safeNext } from '@/lib/safe-next';
 import { SetPasswordForm } from '../SetPasswordForm';
 
 export const metadata = { title: 'Set your password' };
 
-export default async function SetPasswordPage() {
+export default async function SetPasswordPage({ searchParams }: { searchParams: { next?: string } }) {
   const { supabase, user, profile } = await getSession();
   if (!user || !profile) redirect('/auth/link-expired');
   const { link, gate, firstTime } = await resetGate(supabase, profile);
@@ -22,7 +23,7 @@ export default async function SetPasswordPage() {
           {t('pwset.sub')} {user.email && <span className="font-medium text-navy">{user.email}</span>}
         </p>
       </div>
-      <SetPasswordForm />
+      <SetPasswordForm next={safeNext(typeof searchParams.next === 'string' ? searchParams.next : '', '')} />
     </div>
   );
 }

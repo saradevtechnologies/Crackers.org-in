@@ -100,6 +100,15 @@ export default async function SellerDashboard({ searchParams }: { searchParams: 
           </table>
         </div>
       </section>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-white p-4">
+        <div>
+          <p className="font-semibold">Know another licensed shop?</p>
+          <p className="text-sm text-muted">Refer them. Our team checks and approves every shop.</p>
+        </div>
+        <Link href="/seller/referrals" className="btn-outline">
+          Refer a seller
+        </Link>
+      </div>
     </div>
   );
 }

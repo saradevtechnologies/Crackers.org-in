@@ -14,7 +14,7 @@ const config: Config = {
         leaf: { DEFAULT: '#2E6B47', light: '#E7F3EC', dark: '#1D5A37' },
       },
       fontFamily: {
-        sans: ['var(--font-sans)', 'var(--font-tamil)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-sans)', 'var(--font-hindi)', 'system-ui', 'sans-serif'],
         display: ['var(--font-display)', 'Georgia', 'serif'],
       },
       boxShadow: {

@@ -20,6 +20,7 @@ export default async function SellerLayout({ children }: { children: React.React
     { href: '/seller/products', label: 'Products', icon: 'grid', tab: 'Products' },
     { href: '/seller/products/import', label: 'Excel / CSV upload', icon: 'upload' },
     { href: '/seller/payouts', label: 'Payouts', icon: 'money', tab: 'Payouts' },
+    ...(seller.status === 'approved' ? [{ href: '/seller/referrals', label: 'Refer a seller', icon: 'users' } satisfies NavItem] : []),
     { href: '/seller/settings', label: 'Shop settings', icon: 'settings', tab: 'Settings' },
   ];
   return (

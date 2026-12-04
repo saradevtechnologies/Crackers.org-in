@@ -57,6 +57,8 @@ export default async function SellerDetail({ params }: { params: { id: string } 
   const cancelled = rows.filter((r) => r.status === 'cancelled').length;
   const today = new Date().toISOString().slice(0, 10);
   const expired = !!s.licence_expiry && s.licence_expiry < today;
+  const { data: unverifiedIds } = s.email_verify_required ? await supabase.rpc('admin_unverified_seller_ids') : { data: [] };
+  const emailUnverified = ((unverifiedIds ?? []) as string[]).map(String).includes(s.id);
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
@@ -129,7 +131,7 @@ export default async function SellerDetail({ params }: { params: { id: string } 
 
       <Card>
         <p className="mb-2 font-semibold">Approval</p>
-        <SellerReview id={s.id} status={s.status} name={s.company_name} expired={expired} />
+        <SellerReview id={s.id} status={s.status} name={s.company_name} expired={expired} emailUnverified={emailUnverified} />
       </Card>
 
       <Card className="flex flex-col gap-2">

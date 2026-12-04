@@ -2,6 +2,9 @@ import { requireAdmin } from '@/lib/auth';
 import { getAdminCounts } from '@/lib/admin-data';
 import { PanelShell, type NavItem } from '@/components/PanelShell';
 import { SetCounts } from '@/components/PanelCounts';
+import { Suspense } from 'react';
+import Link from 'next/link';
+import { whatsappAlert } from '@/lib/whatsapp-health';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,11 +17,23 @@ async function AdminCounts() {
         payments: c.payments,
         tracking: c.lateDispatch + c.lateDelivery,
         refunds: c.refunds,
-        sellers: c.sellers + c.payoutAccounts,
+        sellers: c.sellers + c.payoutAccounts + c.referrals,
         bulk: c.bulk,
         outbox: c.outbox,
       }}
     />
+  );
+}
+
+/** Shown on every admin page while WhatsApp needs attention. */
+async function WhatsappBanner() {
+  const msg = await whatsappAlert().catch(() => null);
+  if (!msg) return null;
+  return (
+    <Link href="/admin/outbox" role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-maroon/30 bg-maroon-light px-4 py-3 text-sm font-medium text-maroon-dark">
+      <span>⚠ {msg}</span>
+      <span aria-hidden="true">→</span>
+    </Link>
   );
 }
 
@@ -51,6 +66,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   nav.splice(5, 0, { group: 'Daily work', href: '/admin/search', label: 'Search', icon: 'search', tab: 'Search' });
   return (
     <PanelShell title="Admin" sub={isOwner ? 'Owner' : `Staff · ${profile.full_name ?? ''}`} nav={nav} countsSlot={<AdminCounts />} search>
+      <Suspense fallback={null}>
+        <WhatsappBanner />
+      </Suspense>
       {children}
     </PanelShell>
   );

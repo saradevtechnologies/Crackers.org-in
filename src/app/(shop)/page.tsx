@@ -5,7 +5,7 @@ import { ProductCard } from '@/components/ProductCard';
 import { HeroCarousel } from '@/components/HeroCarousel';
 import { DEFAULT_SLIDES, type HeroSlide } from '@/lib/hero';
 import { bulkPricesFor } from '@/lib/pricing';
-import { getT } from '@/lib/i18n';
+import { getLang, getT } from '@/lib/i18n';
 import { Empty, Icon } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
@@ -51,7 +51,7 @@ export default async function HomePage() {
                   className="aspect-square w-full object-cover transition-transform duration-500 group-hover:rotate-2 group-hover:scale-110"
                 />
               </span>
-              {c.name}
+              {getLang() === 'hi' && c.name_hi ? c.name_hi : c.name}
             </Link>
           ))}
         </div>

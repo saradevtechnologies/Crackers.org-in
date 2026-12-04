@@ -1,21 +1,13 @@
 import Link from 'next/link';
 import type { Product } from '@/lib/types';
 import { discountPct, inr } from '@/lib/format';
-import { sampleImageFor } from '@/lib/sample-images';
+import { ProductImage } from './ProductImage';
+import { getT } from '@/lib/i18n';
 import { AddToEstimate } from './AddToEstimate';
+import { productFacts } from '@/lib/product-facts';
 import { Badge } from './ui';
 
-export function ProductImage({ src: rawSrc, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
-  const src = rawSrc || sampleImageFor(alt);
-  if (!src)
-    return (
-      <div className={`flex items-center justify-center rounded-xl bg-[#F6EBD6] text-xs text-[#8A7456] ${className}`}>
-        No photo
-      </div>
-    );
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} loading="lazy" className={`rounded-xl bg-[#F6EBD6] object-cover ${className}`} />;
-}
+export { ProductImage };
 
 /**
  * `bulkPrice` is only passed for active bulk buyers: a number = their bulk price, null = no bulk price for this item.
@@ -23,6 +15,8 @@ export function ProductImage({ src: rawSrc, alt, className = '' }: { src: string
  */
 export function ProductCard({ p, bulkPrice, labels }: { p: Product; bulkPrice?: number | null; labels?: { noBulk: string } }) {
   const off = discountPct(p.mrp, p.price);
+  const f = productFacts(p);
+  const t = getT();
   const isBulkView = bulkPrice !== undefined;
   return (
     <div className="card-hover group flex flex-col gap-1.5 rounded-2xl border border-line bg-white p-3 shadow-soft">
@@ -35,12 +29,12 @@ export function ProductCard({ p, bulkPrice, labels }: { p: Product; bulkPrice?: 
           />
           {off > 0 && (
             <span className="absolute left-2 top-2 rounded-full bg-gradient-to-b from-[#B52626] to-maroon-dark px-2 py-0.5 text-[11px] font-semibold text-white shadow-md">
-              {off}% off
+              {t('card.off', { n: off })}
             </span>
           )}
           {!p.in_stock && (
             <span className="absolute inset-0 flex items-end justify-center bg-gradient-to-t from-navy/60 to-transparent pb-3">
-              <span className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-navy shadow-md">Out of stock</span>
+              <span className="rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-navy shadow-md">{t('card.out')}</span>
             </span>
           )}
         </div>
@@ -63,9 +57,15 @@ export function ProductCard({ p, bulkPrice, labels }: { p: Product; bulkPrice?: 
             {isBulkView && <span className="text-[10px] text-muted">{labels?.noBulk ?? 'No bulk price'}</span>}
           </p>
         )}
+        {(f.pieces || p.offer_text) && (
+          <p className="text-[11px] leading-snug text-muted">
+            {f.pieces ? t('card.pcs', { n: f.pieces, price: inr(f.perPiece ?? 0) }) : ''}
+            {p.offer_text && <span className="block font-semibold text-gold-text">🎁 {p.offer_text}</span>}
+          </p>
+        )}
       </Link>
       <div className="mt-auto flex items-center justify-between gap-2">
-        <span className="text-xs text-muted">Shop {p.shop_id}</span>
+        <span className="text-xs text-muted">{t('card.shop', { id: p.shop_id })}</span>
         <AddToEstimate product={p} compact />
       </div>
     </div>

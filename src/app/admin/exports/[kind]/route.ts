@@ -12,13 +12,31 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
   const toDay = day(url.searchParams.get('to'), new Date().toISOString().slice(0, 10));
   const from = new Date(`${fromDay}T00:00:00+05:30`).toISOString();
   const to = new Date(`${toDay}T23:59:59.999+05:30`).toISOString();
+  // Optional shop filter: a seller id from the shop picker.
+  const shopParam = url.searchParams.get('shop') ?? '';
+  const shop = /^[0-9a-f-]{36}$/.test(shopParam) ? shopParam : null;
+  let shopTag = '';
+  if (shop) {
+    const { data: s } = await supabase.from('sellers').select('shop_id').eq('id', shop).maybeSingle();
+    if (!s) return new Response('Unknown shop.', { status: 404 });
+    shopTag = `-shop-${String(s.shop_id).replace(/[^\w-]/g, '')}`;
+  }
   const ist = (s: string | null) => (s ? new Date(s).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : '');
 
   let rows: Record<string, unknown>[] = [];
   switch (params.kind) {
     case 'orders': {
-      const { data } = await supabase.from('orders').select('*').gte('created_at', from).lte('created_at', to).order('created_at').limit(50000);
-      rows = (data ?? []).map((o) => ({
+      let q = supabase
+        .from('orders')
+        .select(shop ? '*, sub_orders!inner(seller_id, shop_id, subtotal, status)' : '*')
+        .gte('created_at', from)
+        .lte('created_at', to)
+        .order('created_at')
+        .limit(50000);
+      if (shop) q = q.eq('sub_orders.seller_id', shop);
+      const { data } = await q;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rows = ((data ?? []) as any[]).map((o) => ({
         order_no: o.order_no,
         placed: ist(o.created_at),
         status: o.status,
@@ -34,18 +52,26 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
         buyer_shop: o.buyer_shop_name ?? '',
         buyer_gstin: o.buyer_gstin ?? '',
         total: o.total,
+        ...(shop ? { shop_id: o.sub_orders?.[0]?.shop_id ?? '', shop_part: o.sub_orders?.[0]?.subtotal ?? '', shop_status: o.sub_orders?.[0]?.status ?? '' } : {}),
       }));
       break;
     }
     case 'payments': {
-      const { data } = await supabase
+      let q = supabase
         .from('orders')
-        .select('order_no, confirmed_at, total, payment_method, utr, ship_name, order_type')
+        .select(
+          shop
+            ? 'order_no, confirmed_at, total, payment_method, utr, ship_name, order_type, sub_orders!inner(seller_id, shop_id, subtotal)'
+            : 'order_no, confirmed_at, total, payment_method, utr, ship_name, order_type',
+        )
         .gte('confirmed_at', from)
         .lte('confirmed_at', to)
         .order('confirmed_at')
         .limit(50000);
-      rows = (data ?? []).map((o) => ({
+      if (shop) q = q.eq('sub_orders.seller_id', shop);
+      const { data } = await q;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rows = ((data ?? []) as any[]).map((o) => ({
         confirmed: ist(o.confirmed_at),
         order_no: o.order_no,
         customer: o.ship_name,
@@ -53,11 +79,14 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
         method: o.payment_method === 'bank_transfer' ? 'Bank transfer' : 'UPI',
         reference: o.utr ?? '',
         amount: o.total,
+        ...(shop ? { shop_id: o.sub_orders?.[0]?.shop_id ?? '', shop_part: o.sub_orders?.[0]?.subtotal ?? '' } : {}),
       }));
       break;
     }
     case 'invoices': {
-      const { data } = await supabase.from('invoices').select('*, orders(order_no)').gte('issued_at', from).lte('issued_at', to).order('issued_at').limit(50000);
+      let q = supabase.from('invoices').select('*, orders(order_no)').gte('issued_at', from).lte('issued_at', to).order('issued_at').limit(50000);
+      if (shop) q = q.eq('seller_id', shop);
+      const { data } = await q;
       rows = (data ?? []).map((i) => {
         const total = Number(i.total);
         const taxable = Math.round((total / 1.18) * 100) / 100;
@@ -78,7 +107,9 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
       break;
     }
     case 'payouts': {
-      const { data } = await supabase.from('payouts').select('*, sellers(shop_id, company_name)').gte('created_at', from).lte('created_at', to).order('created_at').limit(50000);
+      let q = supabase.from('payouts').select('*, sellers(shop_id, company_name)').gte('created_at', from).lte('created_at', to).order('created_at').limit(50000);
+      if (shop) q = q.eq('seller_id', shop);
+      const { data } = await q;
       rows = (data ?? []).map((p) => ({
         payout_no: p.payout_no,
         created: ist(p.created_at),
@@ -94,11 +125,21 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
       break;
     }
     case 'refunds': {
-      const { data } = await supabase.from('refunds').select('*, orders(order_no, ship_name)').gte('created_at', from).lte('created_at', to).order('created_at').limit(50000);
-      rows = (data ?? []).map((r) => ({
+      let q = supabase
+        .from('refunds')
+        .select(shop ? '*, orders(order_no, ship_name), sub_orders!inner(seller_id, shop_id)' : '*, orders(order_no, ship_name), sub_orders(shop_id)')
+        .gte('created_at', from)
+        .lte('created_at', to)
+        .order('created_at')
+        .limit(50000);
+      if (shop) q = q.eq('sub_orders.seller_id', shop);
+      const { data } = await q;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rows = ((data ?? []) as any[]).map((r) => ({
         created: ist(r.created_at),
         order_no: (r.orders as { order_no: string } | null)?.order_no ?? '',
         customer: (r.orders as { ship_name: string } | null)?.ship_name ?? '',
+        shop_id: (r.sub_orders as { shop_id: string } | null)?.shop_id ?? '',
         amount: r.amount,
         reason: r.reason ?? '',
         status: r.status,
@@ -112,11 +153,11 @@ export async function GET(req: Request, { params }: { params: { kind: string } }
   }
 
   // BOM so Excel opens ₹ and Tamil names correctly.
-  const csv = '﻿' + Papa.unparse(rows.length ? rows : [{ note: 'No rows in this date range' }]);
+  const csv = '﻿' + Papa.unparse(rows.length ? rows : [{ note: shop ? 'No rows for this shop in this date range' : 'No rows in this date range' }]);
   return new Response(csv, {
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="crackers-${params.kind}-${fromDay}-to-${toDay}.csv"`,
+      'Content-Disposition': `attachment; filename="crackers-${params.kind}${shopTag}-${fromDay}-to-${toDay}.csv"`,
       'Cache-Control': 'no-store',
     },
   });

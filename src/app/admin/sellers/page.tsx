@@ -17,12 +17,16 @@ export const metadata = { title: 'Sellers' };
 export default async function AdminSellers({ searchParams }: { searchParams: { tab?: string; deleted?: string } }) {
   const { supabase } = await requireAdmin();
   const tab = TABS.find((t) => t.key === searchParams.tab)?.key ?? 'pending';
-  const [{ count: payoutReqs }, { data }, ...counts] = await Promise.all([
+  const [{ count: payoutReqs }, { count: referred }, { data }, ...counts] = await Promise.all([
     supabase.from('payout_account_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase.from('seller_referrals').select('id', { count: 'exact', head: true }).in('status', ['pending', 'approving']),
     supabase.from('sellers').select('*').eq('status', tab).order('created_at', { ascending: tab === 'pending' }),
     ...TABS.map((t) => supabase.from('sellers').select('id', { count: 'exact', head: true }).eq('status', t.key)),
   ]);
   const sellers = (data ?? []) as Seller[];
+  // Self-registered shops that haven't clicked their verification email yet (0015). Can't be approved until they do.
+  const { data: unverifiedIds } = await supabase.rpc('admin_unverified_seller_ids');
+  const unverified = new Set(((unverifiedIds ?? []) as string[]).map(String));
   const links = new Map<string, string>();
   await Promise.all(
     sellers
@@ -42,9 +46,17 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
         icon="store"
         sub="Check the licence copy, licence number, expiry and GST before approving. The seller is told on WhatsApp either way."
         actions={
-          <Link href="/admin/sellers/new" className="btn-primary">
-            + Add seller
-          </Link>
+          <>
+            <Link href="/admin/sellers/share" className="btn-ghost">
+              Sign-up link &amp; QR
+            </Link>
+            <Link href="/admin/sellers/referred" className="btn-ghost">
+              Referred{referred ? ` (${referred})` : ''}
+            </Link>
+            <Link href="/admin/sellers/new" className="btn-primary">
+              + Add seller
+            </Link>
+          </>
         }
       />
       {searchParams.deleted && (
@@ -74,6 +86,7 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
                     <span className="text-muted">· Shop {s.shop_id}</span>
                   </div>
                   <div className="flex gap-1.5">
+                    {unverified.has(s.id) && <Badge tone="gold">Email not verified yet</Badge>}
                     {expired && <Badge tone="red">Licence expired</Badge>}
                     {expiring && <Badge tone="gold">Licence expires {s.licence_expiry}</Badge>}
                   </div>
@@ -108,7 +121,7 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
                 </div>
                 {s.admin_note && <p className="rounded-lg bg-cream px-3 py-2 text-muted">Note: {s.admin_note}</p>}
                 <div className="border-t border-line pt-3">
-                  <SellerReview id={s.id} status={s.status} name={s.company_name} expired={expired} />
+                  <SellerReview id={s.id} status={s.status} name={s.company_name} expired={expired} emailUnverified={unverified.has(s.id)} />
                 </div>
               </div>
             );

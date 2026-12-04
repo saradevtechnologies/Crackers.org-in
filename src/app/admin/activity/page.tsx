@@ -16,6 +16,8 @@ const LABELS: Record<string, string> = {
   'seller.suspended': 'Suspended seller',
   'seller.commission': 'Changed commission',
   'seller.phone': 'Changed shop mobile',
+  'referral.approve': 'Approved referred seller',
+  'referral.reject': 'Rejected referred seller',
   'seller.delete': 'Deleted seller',
   'admin.phone': 'Changed admin mobile',
   'payout_account.approve': 'Approved payout account',
@@ -45,6 +47,16 @@ export default async function Activity({ searchParams }: { searchParams: { who?:
   if (searchParams.who && /^[0-9a-f-]{36}$/.test(searchParams.who)) q = q.eq('actor_id', searchParams.who);
   const [{ data }, { data: admins }] = await Promise.all([q, supabase.from('profiles').select('id, full_name').eq('role', 'admin')]);
   const nameOf = new Map((admins ?? []).map((a) => [a.id, a.full_name ?? 'Admin']));
+  // Only link to sellers and orders that still exist; deleted ones used to open a 404.
+  const ids = (t: string) =>
+    Array.from(new Set((data ?? []).filter((e) => e.target_type === t && e.target_id).map((e) => e.target_id as string)));
+  const sellerIds = ids('seller');
+  const orderIds = ids('order');
+  const [{ data: sellersLeft }, { data: ordersLeft }] = await Promise.all([
+    sellerIds.length ? supabase.from('sellers').select('id').in('id', sellerIds) : Promise.resolve({ data: [] as { id: string }[] }),
+    orderIds.length ? supabase.from('orders').select('id').in('id', orderIds) : Promise.resolve({ data: [] as { id: string }[] }),
+  ]);
+  const exists = new Set([...(sellersLeft ?? []), ...(ordersLeft ?? [])].map((r) => r.id as string));
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
@@ -66,7 +78,8 @@ export default async function Activity({ searchParams }: { searchParams: { who?:
       {data?.length ? (
         <ol className="flex flex-col divide-y divide-[#F0E9DC] overflow-hidden rounded-2xl border border-line bg-white text-sm shadow-soft">
           {data.map((e) => {
-            const href = link(e.target_type, e.target_id);
+            const gone = (e.target_type === 'seller' || e.target_type === 'order') && !!e.target_id && !exists.has(e.target_id);
+            const href = gone ? null : link(e.target_type, e.target_id);
             const d = (e.details ?? {}) as Record<string, unknown>;
             const extra = Object.entries(d)
               .filter(([, v]) => v !== null && v !== '')
@@ -82,6 +95,7 @@ export default async function Activity({ searchParams }: { searchParams: { who?:
                       · <Link href={href}>open</Link>
                     </>
                   )}
+                  {gone && <span className="text-muted"> · ({e.target_type} deleted)</span>}
                 </p>
                 <p className="text-xs text-muted">
                   {dateTime(e.created_at)}

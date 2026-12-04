@@ -39,7 +39,7 @@ export const getAdminCounts = cache(async () => {
   const supabase = createClient();
   const rules = await getLateRules();
   const head = { count: 'exact' as const, head: true };
-  const [pay, sellers, bulk, outbox, refunds, lateD, lateL, unpaid, oldestPay, payoutAcc] = await Promise.all([
+  const [pay, sellers, bulk, outbox, refunds, lateD, lateL, unpaid, oldestPay, payoutAcc, referrals] = await Promise.all([
     supabase.from('orders').select('id', head).eq('status', 'payment_submitted'),
     supabase.from('sellers').select('id', head).eq('status', 'pending'),
     supabase.from('bulk_applications').select('id', head).in('status', ['pending', 'renewal_pending']).neq('document_paths', '{}'),
@@ -50,11 +50,13 @@ export const getAdminCounts = cache(async () => {
     supabase.from('orders').select('id', head).eq('status', 'payment_pending').lt('created_at', daysAgo(1)),
     supabase.from('orders').select('payment_submitted_at').eq('status', 'payment_submitted').order('payment_submitted_at').limit(1).maybeSingle(),
     supabase.from('payout_account_requests').select('id', head).eq('status', 'pending'),
+    supabase.from('seller_referrals').select('id', head).in('status', ['pending', 'approving']),
   ]);
   return {
     payments: pay.count ?? 0,
     oldestPaymentAt: (oldestPay.data?.payment_submitted_at as string | undefined) ?? null,
     sellers: sellers.count ?? 0,
+    referrals: referrals.count ?? 0,
     payoutAccounts: payoutAcc.count ?? 0,
     bulk: bulk.count ?? 0,
     outbox: outbox.count ?? 0,

@@ -9,7 +9,8 @@ import { useT } from '@/components/Lang';
 import { passwordProblems } from '@/lib/common-passwords';
 import { setNewPassword } from './actions';
 
-export function SetPasswordForm() {
+/** `next`: where a customer goes afterwards (new sellers go on to /sell). Admins and sellers always go to their dashboard. */
+export function SetPasswordForm({ next = '' }: { next?: string }) {
   const t = useT();
   const router = useRouter();
   const [pw, setPw] = useState('');
@@ -33,7 +34,9 @@ export function SetPasswordForm() {
             return;
           }
           // Full page load into the right dashboard (seller, admin) or the shop.
-          window.location.assign(`${r.home ?? '/'}${(r.home ?? '/').includes('?') ? '&' : '?'}toast=password-set`);
+          const home = r.home ?? '/';
+          const dest = home === '/' && next ? next : home;
+          window.location.assign(`${dest}${dest.includes('?') ? '&' : '?'}toast=password-set`);
           return;
         });
       }}

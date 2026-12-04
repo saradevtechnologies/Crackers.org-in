@@ -30,7 +30,7 @@ export async function readJson<T extends object>(req: Request): Promise<Partial<
 }
 
 export function langOf(body: { lang?: unknown } | null): Lang {
-  return body?.lang === 'ta' ? 'ta' : 'en';
+  return body?.lang === 'hi' ? 'hi' : 'en';
 }
 
 /**

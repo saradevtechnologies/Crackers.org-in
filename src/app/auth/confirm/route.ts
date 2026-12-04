@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   if (code) {
     const { error } = await createClient().auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(new URL(next || '/', url.origin));
+    if (!error) return NextResponse.redirect(new URL(`/auth/landing${next ? `?next=${encodeURIComponent(next)}` : ''}`, url.origin));
     return NextResponse.redirect(new URL('/auth/link-expired', url.origin));
   }
 
