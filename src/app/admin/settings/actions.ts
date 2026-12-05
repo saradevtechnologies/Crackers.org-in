@@ -11,6 +11,7 @@ export async function saveSettings(input: {
   commission: string;
   lateDispatch: string;
   lateDelivery: string;
+  autoReceive?: string;
   invoice: { name: string; gstin: string; address: string; phone: string; email: string; prefix: string };
   bank: { account_name: string; account_number: string; account_number2: string; ifsc: string; bank: string; branch: string };
 }) {
@@ -32,6 +33,10 @@ export async function saveSettings(input: {
   if (!Number.isInteger(lateDispatch) || lateDispatch < 1 || !Number.isInteger(lateDelivery) || lateDelivery < 1) {
     return { error: 'Late thresholds must be whole days, at least 1.' };
   }
+  const autoReceive = Number(input.autoReceive || 14);
+  if (!Number.isInteger(autoReceive) || autoReceive < 3 || autoReceive > 60) {
+    return { error: 'Automatic "received" must be 3 to 60 days after dispatch.' };
+  }
   const inv = input.invoice;
   if (!inv.name) return { error: 'Enter the business name for invoices.' };
   if (inv.gstin && !GSTIN_RE.test(inv.gstin)) return { error: 'Invoice GSTIN has 15 letters and numbers, like 33ABCDE1234F1Z5.' };
@@ -52,6 +57,7 @@ export async function saveSettings(input: {
     { key: 'commission_percent', value: commission, scope: 'admin', updated_at: new Date().toISOString() },
     { key: 'late_dispatch_days', value: lateDispatch, scope: 'admin', updated_at: new Date().toISOString() },
     { key: 'late_delivery_days', value: lateDelivery, scope: 'admin', updated_at: new Date().toISOString() },
+    { key: 'auto_receive_days', value: autoReceive, scope: 'admin', updated_at: new Date().toISOString() },
     ...(site ? [{ key: 'site_url', value: site, scope: 'public', updated_at: new Date().toISOString() }] : []),
   ];
   // RLS: only owners can insert/update app_settings.

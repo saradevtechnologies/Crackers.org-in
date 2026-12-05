@@ -314,6 +314,12 @@ export async function nudgeShop(subOrderId: string) {
   return { ok: true };
 }
 
+/** Mark a dispatched parcel delivered after checking with the customer or transport office (0017). Logged. */
+export async function markDeliveredByAdmin(subOrderId: string, note: string) {
+  if (!note.trim()) return { error: 'Say how you checked, e.g. "Customer confirmed on call".' };
+  return rpc('admin_mark_delivered', { p_sub_id: subOrderId, p_note: note.trim() }, ['/admin']);
+}
+
 /** WhatsApp reminder to a customer who placed an order but hasn't paid. */
 export async function remindUnpaid(orderId: string) {
   const me = await adminId();

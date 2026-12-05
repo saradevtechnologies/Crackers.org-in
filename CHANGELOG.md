@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — Customers confirm they received their parcel
+
+Run `0017_customer_received.sql` after 0016.
+
+- Customers tap **I received it** on their order page, so the shop doesn't need the pickup OTP. The shop's OTP entry still works.
+- If they forget: WhatsApp reminders 3 and 7 days after dispatch and a last notice the day before. After that the parcel is marked received automatically (default 14 days; Admin → Settings → "Mark received automatically after"). Reminders go out with the 8:00 daily summary cron.
+- **Not received yet** stops the reminders and the automatic confirmation. It shows in red on Order tracking, the admin order page and the shop's orders. Admins can **Mark delivered** after checking (logged).
+- The orders list shows "On the way · tap when received", and the dispatch message links to the order page.
+- The shop gets a WhatsApp message when the customer, an admin or the automatic rule closes a parcel, because that's when it counts for their payout.
+
 ## Unreleased — Quick order, product photos, seller sign-up, Hindi
 
 Run `0014_quick_order_photos.sql` after 0013, then `0015_seller_self_signup.sql`.

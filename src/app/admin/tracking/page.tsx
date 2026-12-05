@@ -7,6 +7,8 @@ import type { SubOrderStatus } from '@/lib/types';
 import { PageHeader } from '@/components/admin/kit';
 import { Icon } from '@/components/ui';
 import { NudgeButton } from './NudgeButton';
+import { ActionButton } from '@/components/ActionButton';
+import { markDeliveredByAdmin } from '../actions';
 
 export const metadata = { title: 'Order tracking' };
 
@@ -29,6 +31,7 @@ type Row = {
   dispatched_at: string | null;
   delivered_at: string | null;
   packed_at: string | null;
+  receipt_issue: string | null;
   order_type: string;
   orders: { order_no: string; confirmed_at: string | null; ship_name: string; ship_city: string; ship_state: string };
 };
@@ -40,7 +43,7 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
 
   let q = supabase
     .from('sub_orders')
-    .select('id, order_id, seller_id, shop_id, status, subtotal, lr_number, transport_name, dispatched_at, delivered_at, packed_at, order_type, orders!inner(order_no, confirmed_at, ship_name, ship_city, ship_state)')
+    .select('id, order_id, seller_id, shop_id, status, subtotal, lr_number, transport_name, dispatched_at, delivered_at, packed_at, receipt_issue, order_type, orders!inner(order_no, confirmed_at, ship_name, ship_city, ship_state)')
     .in('status', ['confirmed', 'packed', 'dispatched', 'delivered'])
     .or(`status.neq.delivered,delivered_at.gte.${weekAgo}`)
     .order('created_at', { ascending: true })
@@ -84,11 +87,12 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
       <PageHeader
         title="Order tracking"
         icon="truck"
-        sub={`Late = not dispatched ${rules.dispatchDays} days after payment, or not collected ${rules.deliveryDays} days after dispatch.`}
+        sub={`Late = not dispatched ${rules.dispatchDays} days after payment, or not collected ${rules.deliveryDays} days after dispatch. Customers confirm receipt themselves; red notes mean they said it hasn't arrived.`}
         summary={[
           { label: 'In progress', value: rows.filter((r) => r.status !== 'delivered').length },
           { label: 'Late to dispatch', value: rows.filter((r) => (r.status === 'confirmed' || r.status === 'packed') && lateness(r) === 'late').length, tone: 'bad' },
           { label: 'Not collected', value: rows.filter((r) => r.status === 'dispatched' && lateness(r) === 'late').length, tone: 'warn' },
+          { label: 'Says not received', value: rows.filter((r) => r.status === 'dispatched' && r.receipt_issue).length, tone: 'bad' },
           { label: 'Delivered (7 d)', value: rows.filter((r) => r.status === 'delivered').length, tone: 'good' },
         ]}
       />
@@ -163,13 +167,27 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
                         {r.transport_name} · LR <span className="font-mono">{r.lr_number}</span>
                       </p>
                     )}
+                    {r.status === 'dispatched' && r.receipt_issue && (
+                      <p className="rounded-lg bg-[#FCEBEB] px-2 py-1 text-xs text-[#8A1717]">Customer: not received · {r.receipt_issue}</p>
+                    )}
                     {r.status !== 'delivered' && (
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <NudgeButton id={r.id} />
                         {phoneOf.get(r.seller_id) && (
                           <a href={`tel:${phoneOf.get(r.seller_id)}`} className="btn-ghost min-h-[40px] px-3 text-xs">
                             <Icon name="phone" size={14} /> Call
                           </a>
+                        )}
+                        {r.status === 'dispatched' && (
+                      <ActionButton
+                        action={markDeliveredByAdmin.bind(null, r.id)}
+                        label="Mark delivered"
+                        className="btn-ghost min-h-[40px] px-3 text-xs"
+                        confirm="Mark this parcel delivered?"
+                        askReason="How did you check?"
+                        reasons={['Customer confirmed on call', 'Transport office confirmed pickup', 'Customer confirmed on WhatsApp']}
+                        done="Marked delivered. The shop was told."
+                      />
                         )}
                       </div>
                     )}

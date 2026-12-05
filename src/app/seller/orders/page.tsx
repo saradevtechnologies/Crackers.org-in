@@ -83,6 +83,14 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
                 </p>
               )}
               {s.cancel_reason && <p className="text-sm text-maroon">{s.cancel_reason}</p>}
+              {s.status === 'dispatched' && s.receipt_issue && (
+                <p className="text-sm text-maroon">Customer says not received yet: {s.receipt_issue}. Please check with the transport office.</p>
+              )}
+              {s.status === 'delivered' && s.delivered_by && s.delivered_by !== 'seller' && (
+                <p className="text-xs text-muted">
+                  {s.delivered_by === 'customer' ? 'Customer confirmed receipt' : s.delivered_by === 'auto' ? 'Marked received automatically' : 'Marked delivered by crackers.org.in'}
+                </p>
+              )}
               {s.invoices && (
                 <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="text-sm font-medium">
                   🧾 Invoice {s.invoices.invoice_no}

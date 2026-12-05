@@ -25,6 +25,7 @@ A marketplace for licensed Sivakasi firecracker sellers. Customers browse and or
    13. `supabase/migrations/0013_business_details.sql`: business address and contact details.
    14. `supabase/migrations/0014_quick_order_photos.sql`: up to 3 product photos (1 required to list), pieces per box, offers, Hindi category names and speed indexes.
    15. `supabase/migrations/0015_seller_self_signup.sql`: self-registered shops must verify their email before an admin can approve them.
+   17. `supabase/migrations/0017_customer_received.sql`: customers confirm they received their parcel, with WhatsApp reminders and automatic confirmation (needs the daily cron).
 3. Do every step in **[Supabase dashboard setup for bulk buyers & OTP](#supabase-dashboard-setup-for-bulk-buyers--otp)** below. Phone login, invites and password resets don't work until you do.
 
 ## 2. Run the app

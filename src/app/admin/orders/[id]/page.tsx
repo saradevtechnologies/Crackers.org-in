@@ -7,7 +7,7 @@ import { KV, PageHeader, Panel, Pill, type Tone } from '@/components/admin/kit';
 import { CopyButton } from '@/components/admin/client';
 import { ActionButton } from '@/components/ActionButton';
 import { Icon } from '@/components/ui';
-import { confirmPayment, rejectPayment } from '../../actions';
+import { confirmPayment, markDeliveredByAdmin, rejectPayment } from '../../actions';
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink } from '@/lib/whatsapp';
 import { siteUrl } from '@/lib/bulk';
@@ -145,6 +145,25 @@ export default async function AdminOrder({ params }: { params: { id: string } })
                         </a>
                       )}
                     </span>
+                  )}
+                  {s.status === 'dispatched' && s.receipt_issue && (
+                    <span className="rounded-lg bg-[#FCEBEB] px-2.5 py-1.5 text-xs text-[#8A1717]">Customer: not received · {s.receipt_issue}</span>
+                  )}
+                  {s.status === 'delivered' && s.delivered_by && (
+                    <span className="text-xs text-muted">
+                      {{ seller: 'Shop checked the OTP', customer: 'Customer confirmed', admin: 'Marked by admin', auto: 'Marked received automatically' }[s.delivered_by]}
+                    </span>
+                  )}
+                  {s.status === 'dispatched' && (
+                    <ActionButton
+                        action={markDeliveredByAdmin.bind(null, s.id)}
+                        label="Mark delivered"
+                        className="btn-ghost min-h-[36px] text-xs"
+                        confirm="Mark this parcel delivered?"
+                        askReason="How did you check?"
+                        reasons={['Customer confirmed on call', 'Transport office confirmed pickup', 'Customer confirmed on WhatsApp']}
+                        done="Marked delivered. The shop was told."
+                      />
                   )}
                   {s.invoices && (
                     <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="btn-ghost min-h-[36px] text-xs">

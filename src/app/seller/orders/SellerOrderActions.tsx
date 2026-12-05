@@ -63,9 +63,14 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
             </>
           )}
           {status === 'dispatched' && (
-            <button className="btn-green" onClick={() => setMode('deliver')}>
-              Mark delivered
-            </button>
+            <>
+              <button className="btn-green" onClick={() => setMode('deliver')}>
+                Mark delivered
+              </button>
+              <p className="w-full text-xs text-muted">
+                No OTP? The customer can confirm receipt on their side. We remind them, and it counts for your payout once they do.
+              </p>
+            </>
           )}
         </div>
       )}

@@ -9,6 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { BankDetails } from '@/lib/settings';
 import { OrderCelebration } from './OrderCelebration';
 import { CancelOrder } from './CancelOrder';
+import { ReceiptPanel } from './ReceiptPanel';
 import { WhatsappCard } from './WhatsappCard';
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink, whatsappMode } from '@/lib/whatsapp';
@@ -37,6 +38,12 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
 
   const items = ((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
   const support = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? '';
+  const mine = o.customer_id === user.id;
+  const autoDays = (subs ?? []).some((s) => s.status === 'dispatched') ? await autoReceiveDays() : 0;
+  const autoOn = (s: SubOrder) =>
+    s.receipt_issue_at || !s.dispatched_at
+      ? null
+      : new Date(new Date(s.dispatched_at).getTime() + autoDays * 86400_000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -125,6 +132,7 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
                 )}
               </div>
             )}
+            {s.status === 'dispatched' && mine && <ReceiptPanel orderId={o.id} subOrderId={s.id} issue={s.receipt_issue} autoOn={autoOn(s)} />}
           </Card>
         );
       })}
@@ -156,6 +164,12 @@ async function messageStatus(orderId: string) {
   if (data.read_at) return '✓ Read';
   if (data.delivered_at) return '✓ Delivered';
   return data.status === 'sent' ? '✓ Sent' : data.status === 'failed' ? 'Not delivered' : 'Waiting to be sent';
+}
+
+/** Days after dispatch when a parcel is marked received automatically (0017). Admin-only setting, read with the service role. */
+async function autoReceiveDays() {
+  const { data } = await createAdminClient().from('app_settings').select('value').eq('key', 'auto_receive_days').maybeSingle();
+  return Math.max(Number(data?.value) || 14, 3);
 }
 
 /**

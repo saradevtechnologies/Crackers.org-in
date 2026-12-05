@@ -49,6 +49,7 @@ export default async function AdminSettings() {
         commission={Number(get('commission_percent') ?? 0)}
         lateDispatch={Number(get('late_dispatch_days') ?? 2)}
         lateDelivery={Number(get('late_delivery_days') ?? 10)}
+        autoReceive={Number(get('auto_receive_days') ?? 14)}
         invoice={withDefaults(get('invoice_business') as Partial<InvoiceBusiness> | undefined)}
       />
     </div>

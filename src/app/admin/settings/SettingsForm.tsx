@@ -14,6 +14,7 @@ export function SettingsForm({
   commission,
   lateDispatch,
   lateDelivery,
+  autoReceive,
   invoice,
 }: {
   bulkMin: number;
@@ -22,6 +23,7 @@ export function SettingsForm({
   commission: number;
   lateDispatch: number;
   lateDelivery: number;
+  autoReceive: number;
   invoice: InvoiceBusiness;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export function SettingsForm({
             commission: g('commission'),
             lateDispatch: g('late_dispatch'),
             lateDelivery: g('late_delivery'),
+            autoReceive: g('auto_receive'),
             invoice: {
               name: g('inv_name'),
               gstin: g('inv_gstin').toUpperCase(),
@@ -106,6 +109,15 @@ export function SettingsForm({
           <Field label="Not dispatched after (days)" name="late_dispatch" type="number" min={1} max={30} defaultValue={lateDispatch} />
           <Field label="Not collected after (days)" name="late_delivery" type="number" min={1} max={60} defaultValue={lateDelivery} />
         </div>
+        <Field
+          label="Mark received automatically after (days)"
+          name="auto_receive"
+          type="number"
+          min={3}
+          max={60}
+          defaultValue={autoReceive}
+          hint="Counted from dispatch. Customers get WhatsApp reminders on day 3, day 7 and the day before. Parcels the customer says haven't arrived are never marked automatically."
+        />
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 shadow-soft">

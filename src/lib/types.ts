@@ -129,6 +129,12 @@ export interface SubOrder {
   cancel_reason: string | null;
   created_at: string;
   dispatched_at: string | null;
+  /** Who closed it (0017): the shop with the OTP, the customer, an admin, or automatically. */
+  delivered_by: 'seller' | 'customer' | 'admin' | 'auto' | null;
+  receipt_reminders: number;
+  /** The customer tapped "Not received yet" (0017). */
+  receipt_issue: string | null;
+  receipt_issue_at: string | null;
 }
 
 export interface OrderItem {
