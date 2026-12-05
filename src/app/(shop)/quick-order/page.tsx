@@ -41,7 +41,6 @@ export default async function QuickOrderPage({ searchParams }: { searchParams: {
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="text-2xl font-semibold">{t('qo.title')}</h1>
-        <p className="text-sm text-muted">{t('qo.sub')}</p>
       </div>
       <QuickOrder
         products={products}

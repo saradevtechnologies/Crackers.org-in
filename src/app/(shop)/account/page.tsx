@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { getBulkAccount, requireUser } from '@/lib/auth';
 import { Card, PageTitle } from '@/components/ui';
 import { getT } from '@/lib/i18n';
@@ -21,17 +20,6 @@ export default async function AccountPage() {
         <div id="bulk" className="scroll-mt-24">
           <BulkCard app={bulk} />
         </div>
-      )}
-      {profile.role === 'customer' && profile.account_type !== 'bulk' && (
-        <Card className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold">Are you a licensed manufacturer?</p>
-            <p className="text-sm text-muted">List your crackers and reach buyers across India.</p>
-          </div>
-          <Link href="/sell" className="btn-outline">
-            Become a seller
-          </Link>
-        </Card>
       )}
       <form action="/auth/signout" method="post">
         <button className="btn-ghost w-full">Sign out</button>

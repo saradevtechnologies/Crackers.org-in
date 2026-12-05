@@ -2,7 +2,8 @@ import { PageHeader } from '@/components/admin/kit';
 import Link from 'next/link';
 import { requireOwner } from '@/lib/auth';
 import { dateTime } from '@/lib/format';
-import { Empty, } from '@/components/ui';
+import { Empty } from '@/components/ui';
+import { cleanSearch, FilterChips, listHref, NoMatches, pageOf, Pager, PER_PAGE, rangeOf, SearchBox } from '@/components/ListControls';
 
 export const metadata = { title: 'Activity log' };
 
@@ -32,6 +33,13 @@ const LABELS: Record<string, string> = {
   'admin.set_level': 'Changed admin access',
 };
 
+const KINDS = [
+  { key: 'payments', label: 'Payments', prefix: ['payment.'] },
+  { key: 'sellers', label: 'Sellers', prefix: ['seller.', 'referral.', 'shop.', 'payout_account.'] },
+  { key: 'money', label: 'Payouts & refunds', prefix: ['payout.', 'refund.'] },
+  { key: 'admins', label: 'Admins', prefix: ['admin.'] },
+];
+
 function link(type: string | null, id: string | null) {
   if (!id) return null;
   if (type === 'order') return `/admin/orders/${id}`;
@@ -41,11 +49,23 @@ function link(type: string | null, id: string | null) {
   return null;
 }
 
-export default async function Activity({ searchParams }: { searchParams: { who?: string } }) {
+export default async function Activity({ searchParams }: { searchParams: { who?: string; q?: string; kind?: string; page?: string } }) {
   const { supabase } = await requireOwner();
-  let q = supabase.from('admin_activity').select('*').order('created_at', { ascending: false }).limit(300);
-  if (searchParams.who && /^[0-9a-f-]{36}$/.test(searchParams.who)) q = q.eq('actor_id', searchParams.who);
-  const [{ data }, { data: admins }] = await Promise.all([q, supabase.from('profiles').select('id, full_name').eq('role', 'admin')]);
+  const q = cleanSearch(searchParams.q);
+  const page = pageOf(searchParams.page);
+  const who = searchParams.who && /^[0-9a-f-]{36}$/.test(searchParams.who) ? searchParams.who : undefined;
+  const kind = KINDS.find((k) => k.key === searchParams.kind);
+  let list = supabase.from('admin_activity').select('*', { count: 'exact' }).order('created_at', { ascending: false });
+  if (who) list = list.eq('actor_id', who);
+  if (kind) list = list.or(kind.prefix.map((x) => `action.like.${x}*`).join(','));
+  if (q) {
+    // Match the readable labels ("Confirmed payment") as well as the raw action names.
+    const needle = q.toLowerCase();
+    const keys = Object.entries(LABELS).filter(([k, v]) => v.toLowerCase().includes(needle) || k.includes(needle)).map(([k]) => k);
+    list = list.or([`action.ilike.%${q}%`, ...(keys.length ? [`action.in.(${keys.join(',')})`] : [])].join(','));
+  }
+  const [{ data, count: total }, { data: admins }] = await Promise.all([list.range(...rangeOf(page, PER_PAGE * 2)), supabase.from('profiles').select('id, full_name').eq('role', 'admin')]);
+  const href = (patch: Record<string, string | null>) => listHref('/admin/activity', { who, kind: kind?.key, q }, patch);
   const nameOf = new Map((admins ?? []).map((a) => [a.id, a.full_name ?? 'Admin']));
   // Only link to sellers and orders that still exist; deleted ones used to open a 404.
   const ids = (t: string) =>
@@ -61,20 +81,15 @@ export default async function Activity({ searchParams }: { searchParams: { who?:
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <PageHeader icon="activity" title="Activity log" sub="Who did what, newest first. Kept for every admin action that changes money or approvals." />
-      <div className="flex flex-wrap gap-2 text-sm">
-        <Link href="/admin/activity" className={`rounded-full border px-3 py-1.5 ${!searchParams.who ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white'}`}>
-          Everyone
-        </Link>
-        {(admins ?? []).map((a) => (
-          <Link
-            key={a.id}
-            href={`/admin/activity?who=${a.id}`}
-            className={`rounded-full border px-3 py-1.5 ${searchParams.who === a.id ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white'}`}
-          >
-            {a.full_name ?? 'Admin'}
-          </Link>
-        ))}
-      </div>
+      <SearchBox q={q} placeholder="What was done, e.g. payout, commission, approved" keep={{ who, kind: kind?.key }} />
+      <FilterChips
+        label="Who"
+        items={[{ href: href({ who: null }), label: 'Everyone', active: !who }, ...(admins ?? []).map((a) => ({ href: href({ who: a.id }), label: a.full_name ?? 'Admin', active: who === a.id }))]}
+      />
+      <FilterChips
+        label="Type"
+        items={[{ href: href({ kind: null }), label: 'All', active: !kind }, ...KINDS.map((k) => ({ href: href({ kind: k.key }), label: k.label, active: kind?.key === k.key }))]}
+      />
       {data?.length ? (
         <ol className="flex flex-col divide-y divide-[#F0E9DC] overflow-hidden rounded-2xl border border-line bg-white text-sm shadow-soft">
           {data.map((e) => {
@@ -105,9 +120,12 @@ export default async function Activity({ searchParams }: { searchParams: { who?:
             );
           })}
         </ol>
+      ) : q || who || kind ? (
+        <NoMatches filtered clearHref="/admin/activity" empty="" />
       ) : (
         <Empty title="Nothing logged yet" />
       )}
+      <Pager page={page} total={total ?? 0} per={PER_PAGE * 2} href={(n) => href({ page: String(n) })} />
     </div>
   );
 }

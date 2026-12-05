@@ -4,6 +4,7 @@ import { age, getAdminCounts } from '@/lib/admin-data';
 import { inr } from '@/lib/format';
 import { ErrorNote, Icon, type IconName } from '@/components/ui';
 import { EmptyState, PageHeader, Panel, StatCard } from '@/components/admin/kit';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Admin dashboard' };
 
@@ -78,6 +79,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { deni
 
   return (
     <div className="flex flex-col gap-6">
+      <LiveRefresh delay={1500} tables={[{ table: 'orders' }, { table: 'sub_orders' }, { table: 'sellers' }, { table: 'refunds' }]} />
       <PageHeader
         title={`${greet}${profile.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''}`}
         sub={open.length ? `${open.length} thing${open.length > 1 ? 's' : ''} need${open.length > 1 ? '' : 's'} you today.` : 'Nothing is waiting for you right now.'}

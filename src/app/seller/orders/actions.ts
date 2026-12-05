@@ -23,10 +23,6 @@ export async function dispatchOrder(id: string, transport: string, lr: string, p
   return run('seller_dispatch', { p_sub_id: id, p_transport: transport, p_lr: lr, p_photo_url: photoUrl });
 }
 
-export async function markDelivered(id: string, otp: string) {
-  return run('seller_mark_delivered', { p_sub_id: id, p_otp: otp });
-}
-
 export async function cancelSubOrder(id: string, reason: string) {
   if (!reason.trim()) return { error: 'Tell the customer why you are cancelling.' };
   return run('seller_cancel_sub_order', { p_sub_id: id, p_reason: reason.trim() });

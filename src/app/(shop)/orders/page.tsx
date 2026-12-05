@@ -3,6 +3,7 @@ import { requireUser } from '@/lib/auth';
 import { ORDER_STATUS, dateTime, inr } from '@/lib/format';
 import type { Order } from '@/lib/types';
 import { Badge, Empty, PageTitle } from '@/components/ui';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Your orders' };
 
@@ -17,6 +18,7 @@ export default async function OrdersPage() {
   const toConfirm = new Set((waiting ?? []).map((w) => w.order_id));
   return (
     <div className="mx-auto max-w-2xl">
+      <LiveRefresh tables={[{ table: 'orders' }, { table: 'sub_orders' }]} />
       <PageTitle title="Your orders" />
       {orders.length ? (
         <div className="flex flex-col gap-3">

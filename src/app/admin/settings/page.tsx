@@ -5,6 +5,8 @@ import { requireOwner } from '@/lib/auth';
 import { BUSINESS, businessAddress } from '@/lib/business';
 import { DEFAULT_BULK_MIN, type BankDetails, type InvoiceBusiness } from '@/lib/settings';
 import { SettingsForm } from './SettingsForm';
+import { ContactSettings } from './ContactSettings';
+import { contactFromRows } from '@/lib/contact';
 
 export const metadata = { title: 'Settings' };
 
@@ -52,6 +54,7 @@ export default async function AdminSettings() {
         autoReceive={Number(get('auto_receive_days') ?? 14)}
         invoice={withDefaults(get('invoice_business') as Partial<InvoiceBusiness> | undefined)}
       />
+      <ContactSettings value={contactFromRows(data)} />
     </div>
   );
 }

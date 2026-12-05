@@ -4,6 +4,8 @@ import type { Seller, SellerStatus } from '@/lib/types';
 import { Badge, Empty } from '@/components/ui';
 import { PageHeader, Tabs } from '@/components/admin/kit';
 import { SellerReview } from './SellerReview';
+import { LiveRefresh } from '@/components/LiveRefresh';
+import { cleanSearch, listHref, NoMatches, pageOf, Pager, rangeOf, SearchBox } from '@/components/ListControls';
 
 const TABS: { key: SellerStatus; label: string }[] = [
   { key: 'pending', label: 'Waiting for approval' },
@@ -14,13 +16,18 @@ const TABS: { key: SellerStatus; label: string }[] = [
 
 export const metadata = { title: 'Sellers' };
 
-export default async function AdminSellers({ searchParams }: { searchParams: { tab?: string; deleted?: string } }) {
+export default async function AdminSellers({ searchParams }: { searchParams: { tab?: string; deleted?: string; q?: string; page?: string } }) {
   const { supabase } = await requireAdmin();
   const tab = TABS.find((t) => t.key === searchParams.tab)?.key ?? 'pending';
-  const [{ count: payoutReqs }, { count: referred }, { data }, ...counts] = await Promise.all([
+  const q = cleanSearch(searchParams.q);
+  const page = pageOf(searchParams.page);
+  let list = supabase.from('sellers').select('*', { count: 'exact' }).eq('status', tab).order('created_at', { ascending: tab === 'pending' });
+  if (q) list = list.or(`company_name.ilike.%${q}%,shop_id.ilike.%${q}%,gst_number.ilike.%${q}%,licence_number.ilike.%${q}%,address.ilike.%${q}%,contact_phone.ilike.%${q}%,email.ilike.%${q}%`);
+  const href = (patch: Record<string, string | null>) => listHref('/admin/sellers', { tab, q }, patch);
+  const [{ count: payoutReqs }, { count: referred }, { data, count: total }, ...counts] = await Promise.all([
     supabase.from('payout_account_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('seller_referrals').select('id', { count: 'exact', head: true }).in('status', ['pending', 'approving']),
-    supabase.from('sellers').select('*').eq('status', tab).order('created_at', { ascending: tab === 'pending' }),
+    list.range(...rangeOf(page)),
     ...TABS.map((t) => supabase.from('sellers').select('id', { count: 'exact', head: true }).eq('status', t.key)),
   ]);
   const sellers = (data ?? []) as Seller[];
@@ -41,6 +48,7 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
 
   return (
     <div className="max-w-4xl">
+      <LiveRefresh delay={1500} tables={[{ table: 'sellers' }]} />
       <PageHeader
         title="Sellers"
         icon="store"
@@ -70,7 +78,10 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
           <span aria-hidden="true">→</span>
         </Link>
       )}
-      <Tabs items={TABS.map((t, i) => ({ href: `/admin/sellers?tab=${t.key}`, label: t.label, count: counts[i].count ?? 0, active: t.key === tab }))} />
+      <Tabs items={TABS.map((t, i) => ({ href: listHref('/admin/sellers', { q }, { tab: t.key }), label: t.label, count: counts[i].count ?? 0, active: t.key === tab }))} />
+      <div className="mb-4">
+        <SearchBox q={q} placeholder="Shop name, shop ID, GSTIN, licence no., town, phone or email" keep={{ tab }} />
+      </div>
       {sellers.length ? (
         <div className="flex flex-col gap-3">
           {sellers.map((s) => {
@@ -127,9 +138,12 @@ export default async function AdminSellers({ searchParams }: { searchParams: { t
             );
           })}
         </div>
+      ) : q ? (
+        <NoMatches filtered clearHref={href({ q: null })} empty="" />
       ) : (
         <Empty title={`No ${TABS.find((t) => t.key === tab)!.label.toLowerCase()} sellers`} href="/admin/sellers/new" cta="Add a seller" />
       )}
+      <Pager page={page} total={total ?? 0} href={(n) => href({ page: String(n) })} />
     </div>
   );
 }

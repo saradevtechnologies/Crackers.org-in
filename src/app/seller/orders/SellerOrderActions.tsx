@@ -4,9 +4,9 @@ import { useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { SubOrderStatus } from '@/lib/types';
 import { ErrorNote } from '@/components/ui';
-import { cancelSubOrder, dispatchOrder, markDelivered, markPacked } from './actions';
+import { cancelSubOrder, dispatchOrder, markPacked } from './actions';
 
-type Mode = null | 'dispatch' | 'deliver' | 'cancel';
+type Mode = null | 'dispatch' | 'cancel';
 
 export function SellerOrderActions({ id, status, supportPhone }: { id: string; status: SubOrderStatus; supportPhone: string }) {
   const [mode, setMode] = useState<Mode>(null);
@@ -63,14 +63,9 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
             </>
           )}
           {status === 'dispatched' && (
-            <>
-              <button className="btn-green" onClick={() => setMode('deliver')}>
-                Mark delivered
-              </button>
-              <p className="w-full text-xs text-muted">
-                No OTP? The customer can confirm receipt on their side. We remind them, and it counts for your payout once they do.
-              </p>
-            </>
+            <p className="text-sm text-muted">
+              Waiting for the customer to confirm they received it. We remind them on WhatsApp; it counts for your payout once they confirm.
+            </p>
           )}
         </div>
       )}
@@ -103,30 +98,6 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
               Back
             </button>
           </div>
-        </form>
-      )}
-
-      {mode === 'deliver' && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const otp = String(new FormData(e.currentTarget).get('otp'));
-            act(() => markDelivered(id, otp));
-          }}
-          className="flex flex-wrap items-end gap-2 rounded-xl bg-cream p-3"
-        >
-          <div className="flex flex-col gap-1">
-            <label htmlFor={`o-${id}`} className="text-sm font-medium">
-              Customer's pickup OTP
-            </label>
-            <input id={`o-${id}`} name="otp" className="input w-32 tracking-widest" inputMode="numeric" maxLength={4} required />
-          </div>
-          <button className="btn-green" disabled={pending}>
-            Confirm delivery
-          </button>
-          <button type="button" className="btn-ghost" onClick={() => setMode(null)}>
-            Back
-          </button>
         </form>
       )}
 

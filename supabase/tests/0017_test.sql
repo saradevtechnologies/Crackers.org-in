@@ -154,21 +154,28 @@ insert into test_results (name, ok, detail)
   select '23p admin override is logged', count(*) = 1, count(*)::text
     from admin_activity where action = 'sub_order.delivered' and target_id = (select id from test_ctx where k = 'r1_22222')::text;
 
--- The shop's OTP entry still works, and a wrong OTP is still refused.
-reset role;
-create temp table _otp17 as select otp from pickup_otps where sub_order_id = (select id from test_ctx where k = 'r2_11111');
-grant select on _otp17 to authenticated;
-set role authenticated;
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
-do $$
-declare msg text := ''; v_otp text := (select otp from _otp17);
-begin
-  begin perform seller_mark_delivered((select id from test_ctx where k = 'r2_11111'), case when v_otp = '0000' then '1111' else '0000' end);
-  exception when others then msg := sqlerrm; end;
-  insert into test_results (name, ok, detail) values ('23q wrong OTP still refused', msg = 'Pickup OTP does not match', msg);
-  perform seller_mark_delivered((select id from test_ctx where k = 'r2_11111'), v_otp);
-end $$;
+-- 0019: the pickup OTP is gone. No code in new orders or dispatch messages, and the shop can't mark delivered.
 reset role;
 insert into test_results (name, ok, detail)
-  select '23r shop OTP still works', status = 'delivered' and delivered_by = 'seller', status || '/' || coalesce(delivered_by, 'null')
-    from sub_orders where id = (select id from test_ctx where k = 'r2_11111');
+  select '23q no pickup OTP table or shop delivery function',
+         to_regclass('public.pickup_otps') is null and to_regprocedure('seller_mark_delivered(uuid, text)') is null, '';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+do $$
+declare v_id uuid;
+begin
+  v_id := place_order('[{"product_id":"20000000-0000-0000-0000-000000000171","qty":1}]',
+    '{"name":"Kumar","phone":"+919876500001","address":"3 St","city":"Chennai","state":"Tamil Nadu","pincode":"600001"}', 'retail');
+  insert into test_ctx values ('r3', v_id);
+  perform submit_payment(v_id, '170000000003', null);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+select admin_confirm_payment((select id from test_ctx where k = 'r3'));
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+select seller_dispatch((select id from sub_orders where order_id = (select id from test_ctx where k = 'r3')), 'KPN', 'LR175', null);
+reset role;
+insert into test_results (name, ok, detail)
+  select '23r orders still work; dispatch message has no OTP but has the confirm link',
+         count(*) = 1, count(*)::text
+    from notifications where order_id = (select id from test_ctx where k = 'r3')
+     and message like '%LR LR175. After you collect it, tap "I received it" here: %' and message not ilike '%otp%';

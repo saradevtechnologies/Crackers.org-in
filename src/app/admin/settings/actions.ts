@@ -1,6 +1,7 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
+import { CONTACT_TAG } from '@/lib/contact';
 import { createClient } from '@/lib/supabase/server';
 import { errMsg } from '@/lib/format';
 import { GSTIN_RE, IFSC_RE } from '@/lib/validate';
@@ -64,5 +65,35 @@ export async function saveSettings(input: {
   const { error } = await supabase.from('app_settings').upsert(rows);
   if (error) return { error: errMsg(error) };
   revalidatePath('/', 'layout');
+  return { ok: true };
+}
+
+/** Contact page details (0016). Owners only, through RLS on app_settings. */
+export async function saveContactSettings(input: { phone: string; whatsapp: string; email: string; address: string; hours: string; map: string }) {
+  const digits = (v: string) => v.replace(/\D/g, '');
+  const phone = input.phone.trim();
+  const whatsapp = digits(input.whatsapp).replace(/^91(?=\d{10}$)/, '');
+  if (digits(phone).length < 10 || digits(phone).length > 13) return { error: 'Enter a phone number with 10 to 13 digits.' };
+  if (!/^[6-9]\d{9}$/.test(whatsapp)) return { error: 'WhatsApp number: 10-digit Indian mobile number.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.email.trim())) return { error: 'Enter a valid email.' };
+  if (input.address.trim().length < 10) return { error: 'Enter the full address.' };
+  if (!input.hours.trim()) return { error: 'Enter the opening hours.' };
+  const map = input.map.trim();
+  const mapOk = !map || /^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$/.test(map) || /^https:\/\/(www\.)?google\.[a-z.]+\/maps\/embed\?/.test(map);
+  if (!mapOk) return { error: 'Map pin: coordinates like 9.4533,77.8024, or a Google Maps embed link (https://www.google.com/maps/embed?…).' };
+
+  const now = new Date().toISOString();
+  const rows = [
+    { key: 'contact_phone', value: phone, scope: 'public', updated_at: now },
+    { key: 'contact_whatsapp', value: whatsapp, scope: 'public', updated_at: now },
+    { key: 'contact_email', value: input.email.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_address', value: input.address.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_hours', value: input.hours.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_map', value: map.replace(/\s+/g, ''), scope: 'public', updated_at: now },
+  ];
+  const { error } = await createClient().from('app_settings').upsert(rows);
+  if (error) return { error: errMsg(error) };
+  revalidateTag(CONTACT_TAG);
+  revalidatePath('/contact');
   return { ok: true };
 }

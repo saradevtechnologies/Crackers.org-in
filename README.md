@@ -25,7 +25,10 @@ A marketplace for licensed Sivakasi firecracker sellers. Customers browse and or
    13. `supabase/migrations/0013_business_details.sql`: business address and contact details.
    14. `supabase/migrations/0014_quick_order_photos.sql`: up to 3 product photos (1 required to list), pieces per box, offers, Hindi category names and speed indexes.
    15. `supabase/migrations/0015_seller_self_signup.sql`: self-registered shops must verify their email before an admin can approve them.
+   16. `supabase/migrations/0016_contact.sql`: contact details in settings and the contact form messages table.
    17. `supabase/migrations/0017_customer_received.sql`: customers confirm they received their parcel, with WhatsApp reminders and automatic confirmation (needs the daily cron).
+   18. `supabase/migrations/0018_realtime_more.sql`: live updates. Order pages, admin lists and the seller panel refresh by themselves when a payment is confirmed or a parcel moves on.
+   19. `supabase/migrations/0019_remove_pickup_otp.sql`: removes the pickup OTP. Parcels are closed by the customer, an admin or the automatic rule.
 3. Do every step in **[Supabase dashboard setup for bulk buyers & OTP](#supabase-dashboard-setup-for-bulk-buyers--otp)** below. Phone login, invites and password resets don't work until you do.
 
 ## 2. Run the app
@@ -82,8 +85,8 @@ Log in at **/login/email** ("Seller or admin login" under the mobile form).
 3. **Seller:** *Shop settings* (set the minimum order) → *Products → Add product* or *Excel / CSV upload* (download the template first).
 4. **Customer:** *Sign in* → mobile number → OTP → your name → add products → *Estimate* → *Continue* → delivery details → **Send enquiry** → scan the UPI QR → enter the 12-digit UTR (+ optional screenshot).
 5. **Admin:** *Payments* → match the UTR with your bank statement → **Confirm and send to shops**. A WhatsApp update is queued for the customer.
-6. **Seller:** *Orders* → Mark packed → Dispatch (transport, LR number, LR photo). The customer gets the LR number and a 4-digit pickup OTP.
-7. **Seller:** when the customer collects, enter their OTP → Mark delivered. When every shop has delivered, the order completes and the customer sees sky shots and "Happy Diwali".
+6. **Seller:** *Orders* → Mark packed → Dispatch (transport, LR number, LR photo). The customer gets the LR number on WhatsApp.
+7. **Customer:** after collecting the parcel, taps *I received it* on the order page (WhatsApp reminders on day 3, day 7 and the day before; marked received automatically after 14 days unless they tapped *Not received yet*). When every shop's part is delivered, the order completes and the customer sees sky shots and "Happy Diwali".
 
 Bulk buyer flow:
 
@@ -131,7 +134,7 @@ Do these once per Supabase project, in this order.
 ### Privacy (enforced in the database, not just the UI)
 - Customers see only the seller's **Shop ID**. Business details are never sent to the browser.
 - Sellers see only orders that the admin has confirmed, and for those only: customer name, town, PIN code, and the phone masked to the last 4 digits (`******6047`).
-- The pickup OTP lives in a separate table that sellers cannot read.
+- Only the customer (or an admin, or the automatic rule) can mark a parcel delivered; the shop can't.
 - Licences and payment screenshots are private files (owner + admin). Product and LR photos are public.
 
 ### Orders
@@ -165,7 +168,7 @@ Every status change queues a message in the `notifications` table.
   - Duplicate-UTR warning, waiting-time colours (green < 2 h, amber < 6 h, red), tabs for *To verify / Not paid yet / Confirmed today*, UPI / bank filter, *Send reminder* for unpaid orders.
 - **Refunds:** when a shop cancels after payment, the amount appears in *Refunds owed*. Send the money back, then *Mark refunded* with the reference, and the customer is told.
 - **Invoices:** issued by **crackers.org.in** (name, GSTIN, address from *Admin → Settings → Invoice details*), one per shop part of an order, numbered `CRK/<FY>/00001` across the whole site. They're issued automatically when a payment is confirmed. The shop appears only by its shop ID, so customers never see seller business details. The link goes in the WhatsApp, and buyer, seller and admins can open and print it. **The layout is a sample design** (`src/app/invoice/[id]/page.tsx`, assumes 18% GST included in prices).
-- **Payouts (owner, weekly):** a shop's part becomes payable only once it's **delivered** (the customer's pickup OTP was entered). *Create this week's payouts* makes one payout per shop (sales − commission). Transfer the money, then *Mark paid* with the UTR, and the seller gets a WhatsApp. Commission is a default in Settings with optional per-shop rates, fixed on each order when it's placed. Sellers see their payouts at *Seller panel → Payouts* and add their bank account in *Shop settings*.
+- **Payouts (owner, weekly):** a shop's part becomes payable only once it's **delivered** (the customer confirmed receipt, an admin marked it, or it was marked automatically). *Create this week's payouts* makes one payout per shop (sales − commission). Transfer the money, then *Mark paid* with the UTR, and the seller gets a WhatsApp. Commission is a default in Settings with optional per-shop rates, fixed on each order when it's placed. Sellers see their payouts at *Seller panel → Payouts* and add their bank account in *Shop settings*.
 - **CSV exports:** orders, payments, invoices, payouts and refunds by date range.
 - **Everywhere:** `Ctrl K` (or `/`) quick search for orders, phones, UTRs, shops, BLK and LR numbers, and pages. Proper confirm dialogs (bottom sheets on phones) instead of browser pop-ups, toasts after every action, placeholder layouts while pages load, and menu badges that load in the background so pages appear straight away. Shared pieces live in `src/components/admin/kit.tsx`, `src/components/Feedback.tsx` and `src/components/admin/client.tsx`.
 - **Account security:**

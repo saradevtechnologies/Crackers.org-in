@@ -1,6 +1,7 @@
 import { requireSeller } from '@/lib/auth';
 import { PanelShell, type NavItem } from '@/components/PanelShell';
 import { Badge } from '@/components/ui';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,8 @@ export default async function SellerLayout({ children }: { children: React.React
   ];
   return (
     <PanelShell title="Seller panel" sub={`Shop ${seller.shop_id}`} nav={nav}>
+      {/* New paid orders, status changes and approval show up without reloading. */}
+      <LiveRefresh tables={[{ table: 'sub_orders', filter: `seller_id=eq.${seller.id}` }, { table: 'sellers', filter: `id=eq.${seller.id}` }, { table: 'payouts', filter: `seller_id=eq.${seller.id}` }]} />
       {seller.status === 'approved' ? (
         children
       ) : (

@@ -138,14 +138,10 @@ select seller_dispatch(
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 insert into test_results (name, ok, detail)
   select '13a dispatched but not delivered is not payable yet', count(*) = 0, count(*)::text from payable_sub_orders;
-reset role;
-create temp table _otp as
-  select p.sub_order_id, p.otp from pickup_otps p join sub_orders s on s.id = p.sub_order_id
-   where s.order_id = (select id from test_ctx where k = 'o4') and s.shop_id = '11111';
-grant select on _otp to authenticated;
-set role authenticated;
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
-select seller_mark_delivered((select sub_order_id from _otp), (select otp from _otp));
+-- The customer confirms receipt (0017; the pickup OTP was removed in 0019).
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+select customer_confirm_received(
+  (select id from sub_orders where order_id = (select id from test_ctx where k = 'o4') and shop_id = '11111'));
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 insert into test_results (name, ok, detail)
   select '13a2 owner sees what S1 is owed once delivered', count(*) = 1 and sum(net) = 1800, coalesce(sum(net)::text, 'none')

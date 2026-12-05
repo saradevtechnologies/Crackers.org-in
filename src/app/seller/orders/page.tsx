@@ -4,6 +4,13 @@ import { SUB_STATUS, dateTime, inr } from '@/lib/format';
 import type { OrderItem, SubOrder, SubOrderStatus } from '@/lib/types';
 import { Badge, Empty, PageTitle } from '@/components/ui';
 import { SellerOrderActions } from './SellerOrderActions';
+import { FilterChips, NoMatches, Pager, SearchBox, cleanSearch, listHref, pageOf, rangeOf } from '@/components/ListControls';
+
+const PERIODS: { key: string; label: string; days: number }[] = [
+  { key: '7d', label: 'Last 7 days', days: 7 },
+  { key: '30d', label: 'Last 30 days', days: 30 },
+  { key: '90d', label: 'Last 90 days', days: 90 },
+];
 
 const TABS: { key: string; label: string; statuses: SubOrderStatus[] }[] = [
   { key: 'todo', label: 'To pack and dispatch', statuses: ['confirmed', 'packed'] },
@@ -12,34 +19,83 @@ const TABS: { key: string; label: string; statuses: SubOrderStatus[] }[] = [
   { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled'] },
 ];
 
-export default async function SellerOrders({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function SellerOrders({ searchParams }: { searchParams: { tab?: string; q?: string; type?: string; period?: string; page?: string } }) {
   const { supabase } = await requireSeller();
   const tab = TABS.find((t) => t.key === searchParams.tab) ?? TABS[0];
-  const { data } = await supabase
-    .from('sub_orders')
-    .select('*, order_items(*), invoices(id, invoice_no)')
-    .in('status', tab.statuses)
-    .order('created_at', { ascending: tab.key === 'todo' })
-    .limit(100);
+  const q = cleanSearch(searchParams.q);
+  const type = searchParams.type === 'bulk' || searchParams.type === 'retail' ? searchParams.type : null;
+  const period = PERIODS.find((x) => x.key === searchParams.period) ?? null;
+  const page = pageOf(searchParams.page);
+  const since = period ? new Date(Date.now() - period.days * 86400_000).toISOString() : null;
+
+  // Search and filters apply to the list and to every tab's count.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const filtered = (query: any) => {
+    let x = query;
+    if (q) x = x.or(`ship_name.ilike.%${q}%,ship_city.ilike.%${q}%,ship_pincode.ilike.%${q}%,lr_number.ilike.%${q}%,shop_id.ilike.%${q}%`);
+    if (type) x = x.eq('order_type', type);
+    if (since) x = x.gte('created_at', since);
+    return x;
+  };
+  const [{ data, count }, ...counts] = await Promise.all([
+    filtered(supabase.from('sub_orders').select('*, order_items(*), invoices(id, invoice_no)', { count: 'exact' }))
+      .in('status', tab.statuses)
+      .order('created_at', { ascending: tab.key === 'todo' })
+      .range(...rangeOf(page)),
+    ...TABS.map((t) => filtered(supabase.from('sub_orders').select('id', { count: 'exact', head: true })).in('status', t.statuses)),
+  ]);
   const subs = (data ?? []) as (SubOrder & { order_items: OrderItem[]; invoices: { id: string; invoice_no: string } | null })[];
+  const total = count ?? 0;
+  const cur = { tab: tab.key, q: q || null, type, period: period?.key ?? null };
+  const href = (patch: Record<string, string | null>) => listHref('/seller/orders', cur, patch);
+  const isFiltered = !!(q || type || period);
 
   return (
     <div>
       <PageTitle title="Orders" sub="Only paid and verified orders appear here." />
-      <div className="mb-4 flex gap-2 overflow-x-auto">
-        {TABS.map((t) => (
-          <Link
-            key={t.key}
-            href={`/seller/orders?tab=${t.key}`}
-            className={`whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${
-              t.key === tab.key ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white text-navy hover:text-navy'
-            }`}
-          >
-            {t.label}
-          </Link>
-        ))}
+      <div className="mb-3 flex gap-2 overflow-x-auto pb-1" role="tablist">
+        {TABS.map((t, i) => {
+          const n = counts[i].count ?? 0;
+          const on = t.key === tab.key;
+          return (
+            <Link
+              key={t.key}
+              href={href({ tab: t.key })}
+              role="tab"
+              aria-selected={on}
+              className={`flex items-center gap-2 whitespace-nowrap rounded-full border px-3 py-1.5 text-sm ${
+                on ? 'border-navy bg-navy text-white hover:text-white' : 'border-line bg-white text-navy hover:text-navy'
+              }`}
+            >
+              {t.label}
+              <span className={`num min-w-[1.5rem] rounded-full px-1.5 text-center text-xs font-semibold ${on ? 'bg-white/20' : 'bg-cream text-muted'}`}>{n}</span>
+            </Link>
+          );
+        })}
+      </div>
+      <div className="mb-4 flex flex-col gap-3">
+        <SearchBox q={q} placeholder="Customer name, city, PIN code or LR number" keep={{ tab: tab.key, type, period: period?.key }} />
+        <div className="flex flex-wrap gap-x-6 gap-y-2">
+          <FilterChips
+            label="Type"
+            items={[
+              { href: href({ type: null }), label: 'All', active: !type },
+              { href: href({ type: 'retail' }), label: 'Retail', active: type === 'retail' },
+              { href: href({ type: 'bulk' }), label: 'Bulk', active: type === 'bulk' },
+            ]}
+          />
+          <FilterChips
+            label="Placed"
+            items={[{ href: href({ period: null }), label: 'Any time', active: !period }, ...PERIODS.map((x) => ({ href: href({ period: x.key }), label: x.label, active: period?.key === x.key }))]}
+          />
+        </div>
+        <p className="text-sm text-muted">
+          <span className="num font-semibold text-navy">{total}</span> {tab.label.toLowerCase()} order{total === 1 ? '' : 's'}
+          {isFiltered && ' matching your filters'}
+        </p>
       </div>
       {subs.length ? (
+        <>
         <div className="grid gap-4 xl:grid-cols-2">
           {subs.map((s) => (
             <section key={s.id} className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4">
@@ -100,6 +156,10 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
             </section>
           ))}
         </div>
+        <Pager page={page} total={total} href={(n) => href({ page: String(n) })} />
+        </>
+      ) : isFiltered ? (
+        <NoMatches filtered clearHref={href({ q: null, type: null, period: null })} empty="" />
       ) : (
         <Empty title="Nothing here right now" body="New orders appear after the customer's payment is verified." />
       )}

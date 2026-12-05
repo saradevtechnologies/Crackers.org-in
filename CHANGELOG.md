@@ -1,14 +1,43 @@
 # Changelog
 
+## Unreleased — Pickup OTP removed
+
+Run `0019_remove_pickup_otp.sql` after 0018.
+
+- The 4-digit pickup OTP is gone: new orders don't create one, the dispatch message and order page no longer show it, and the shop's "Mark delivered" (OTP) button is removed. The shop and customer can't contact each other, so the shop could never get the code.
+- A parcel is now closed only by the customer (*I received it*), an admin (*Mark delivered*), or automatically after the set number of days. The shop sees "Waiting for the customer to confirm".
+
+## Unreleased — Live updates, lists, payment confirmation
+
+Run `0018_realtime_more.sql` after 0017.
+
+- Live updates: the customer's order page and orders list, the admin dashboard, orders, tracking, sellers, refunds and payouts, and the whole seller panel refresh by themselves (no reload) when an admin confirms a payment, a shop packs or dispatches, and so on. Realtime applies each table's RLS. Pages also refresh when the tab comes back into view.
+- Order page: after "Update payment details" the QR code and form are replaced by a "Payment details received" summary (amount, UTR / reference, screenshot, time). "Change" reopens the form.
+- Seller orders: each tab shows its count, plus search (customer, town, PIN, LR no.), Retail/Bulk and Placed (7/30/90 days) filters and pages of 25.
+- Search, filters and pages on every seller and admin list: seller products, payouts, referrals; admin payments, bulk buyers, sellers, referred sellers, refunds, payouts, WhatsApp outbox, contact messages, activity log (who + type), catalogue review (listed/unlisted/green). Order tracking gets a text search and shows 30 cards per column with "Show all".
+- Header: the search bar no longer pushes Shop / Quick order onto a second line after signing in.
+- Account: removed the "Are you a licensed manufacturer?" card.
+- UPI payment form: picking the payment screenshot fills in the UTR automatically (tesseract.js, read in the browser, loaded only when a screenshot is picked). The customer is asked to check it; typing the UTR by hand works exactly as before and is never overwritten. Bank transfer references stay manual.
+
 ## Unreleased — Customers confirm they received their parcel
 
 Run `0017_customer_received.sql` after 0016.
 
-- Customers tap **I received it** on their order page, so the shop doesn't need the pickup OTP. The shop's OTP entry still works.
+- Customers tap **I received it** on their order page, so the shop doesn't need the pickup OTP (removed completely in 0019).
 - If they forget: WhatsApp reminders 3 and 7 days after dispatch and a last notice the day before. After that the parcel is marked received automatically (default 14 days; Admin → Settings → "Mark received automatically after"). Reminders go out with the 8:00 daily summary cron.
 - **Not received yet** stops the reminders and the automatic confirmation. It shows in red on Order tracking, the admin order page and the shop's orders. Admins can **Mark delivered** after checking (logged).
 - The orders list shows "On the way · tap when received", and the dispatch message links to the order page.
 - The shop gets a WhatsApp message when the customer, an admin or the automatic rule closes a parcel, because that's when it counts for their payout.
+
+## Unreleased — Contact page, WhatsApp button, demo customer
+
+Run `0016_contact.sql` after 0015.
+
+- Contact page (`/contact`): call, WhatsApp, email, hours, a message form and a Google map. Details are edited in Admin → Settings → Contact details; messages are listed in Admin → Contact messages. The form is rate-limited.
+- "Contact" in the header (an icon on phones).
+- Floating WhatsApp button (bottom left) on shop pages, with an enquiry message that names the product on product pages.
+- Product page: green tick and tooltip on "Licence verified", shown only for approved shops.
+- Temporary demo access: with `DEMO_OTP_ENABLED=true`, the test customer's number (+91 90000 00001) logs in with a fixed code. Remove when SMS goes live (see `src/lib/demo-phone.ts`).
 
 ## Unreleased — Quick order, product photos, seller sign-up, Hindi
 

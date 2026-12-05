@@ -5,14 +5,44 @@ import type { Product } from '@/lib/types';
 import { Badge, Empty, PageTitle } from '@/components/ui';
 import { ProductImage } from '@/components/ProductImage';
 import { ProductToggles } from './ProductToggles';
+import { FilterChips, NoMatches, Pager, SearchBox, cleanSearch, listHref, pageOf, rangeOf } from '@/components/ListControls';
 
-export default async function SellerProducts() {
+const SHOW = [
+  { key: 'listed', label: 'Listed' },
+  { key: 'hidden', label: 'Hidden' },
+  { key: 'out', label: 'Out of stock' },
+  { key: 'nophoto', label: 'No photo' },
+  { key: 'green', label: 'Green' },
+] as const;
+
+export default async function SellerProducts({ searchParams }: { searchParams: { q?: string; show?: string; cat?: string; page?: string } }) {
   const { supabase, seller } = await requireSeller();
-  const { data } = await supabase
+  const q = cleanSearch(searchParams.q);
+  const show = SHOW.find((x) => x.key === searchParams.show)?.key ?? null;
+  const cat = Number(searchParams.cat) || null;
+  const page = pageOf(searchParams.page);
+
+  let query = supabase
     .from('products')
-    .select('*, categories(name), product_bulk_prices(bulk_price)')
+    .select('*, categories(name), product_bulk_prices(bulk_price)', { count: 'exact' })
     .eq('seller_id', seller.id)
     .order('created_at', { ascending: false });
+  if (q) query = query.ilike('name', `%${q}%`);
+  if (cat) query = query.eq('category_id', cat);
+  if (show === 'listed') query = query.eq('active', true);
+  if (show === 'hidden') query = query.eq('active', false);
+  if (show === 'out') query = query.eq('in_stock', false);
+  if (show === 'nophoto') query = query.is('image_url', null);
+  if (show === 'green') query = query.eq('is_green', true);
+  const [{ data, count }, { count: all }, { data: cats }] = await Promise.all([
+    query.range(...rangeOf(page)),
+    supabase.from('products').select('id', { count: 'exact', head: true }).eq('seller_id', seller.id),
+    supabase.from('categories').select('id, name').order('sort'),
+  ]);
+  const total = count ?? 0;
+  const cur = { q: q || null, show, cat: cat ? String(cat) : null };
+  const href = (patch: Record<string, string | null>) => listHref('/seller/products', cur, patch);
+  const isFiltered = !!(q || show || cat);
   const products = (data ?? []) as (Product & {
     categories: { name: string } | null;
     product_bulk_prices: { bulk_price: number } | null;
@@ -21,7 +51,7 @@ export default async function SellerProducts() {
     <div>
       <PageTitle
         title="Products"
-        sub={`${products.length} products`}
+        sub={`${all ?? 0} products${isFiltered ? ` · ${total} match` : ''}`}
         action={
           <div className="flex gap-2">
             <Link href="/seller/products/import" className="btn-ghost">
@@ -33,7 +63,18 @@ export default async function SellerProducts() {
           </div>
         }
       />
+      <div className="mb-4 flex flex-col gap-3">
+        <SearchBox q={q} placeholder="Search your products by name" keep={{ show, cat: cur.cat }} />
+        <FilterChips label="Show" items={[{ href: href({ show: null }), label: 'All', active: !show }, ...SHOW.map((x) => ({ href: href({ show: x.key }), label: x.label, active: show === x.key }))]} />
+        {!!cats?.length && (
+          <FilterChips
+            label="Category"
+            items={[{ href: href({ cat: null }), label: 'All', active: !cat }, ...cats.map((c) => ({ href: href({ cat: String(c.id) }), label: c.name, active: cat === c.id }))]}
+          />
+        )}
+      </div>
       {products.length ? (
+        <>
         <div className="table-wrap">
           <table className="tbl">
             <thead>
@@ -76,6 +117,10 @@ export default async function SellerProducts() {
             </tbody>
           </table>
         </div>
+        <Pager page={page} total={total} href={(n) => href({ page: String(n) })} />
+        </>
+      ) : isFiltered ? (
+        <NoMatches filtered clearHref="/seller/products" empty="" />
       ) : (
         <Empty
           title="Add your first product"

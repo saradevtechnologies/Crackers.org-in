@@ -43,15 +43,41 @@ export async function Header() {
     <>
       <OfferStrip />
       <HeaderShell>
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3">
-          <Link href="/" className="group flex items-center gap-2.5" aria-label="crackers.org.in home">
+        {/*
+          Fixed layout per screen size, so nothing jumps to another line when more links appear after login:
+            phones      logo · actions / search          (page links are in the bottom tabs)
+            md – xl     logo · actions / search · links
+            xl and up   logo · search · links · actions   (one row)
+        */}
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3">
+          <Link href="/" className="group order-1 flex shrink-0 items-center gap-2.5" aria-label="crackers.org.in home">
             <LogoMark className="transition-transform duration-500 group-hover:rotate-[20deg] group-hover:scale-105" />
             <Wordmark />
           </Link>
 
+          {/* Actions: always on the first row */}
+          <div className="order-2 ml-auto flex shrink-0 items-center gap-4 whitespace-nowrap text-sm xl:order-4 xl:ml-0">
+            {profile?.role === 'admin' && <NavLink href="/admin">{t('nav.admin')}</NavLink>}
+            {profile?.role === 'seller' && <NavLink href="/seller">{t('nav.seller')}</NavLink>}
+            {!profile && <NavLink href="/login">{t('nav.signIn')}</NavLink>}
+            {/* Phones: the bottom tabs are full, so Contact is an icon here. */}
+            <Link href="/contact" aria-label={t('nav.contact')} title={t('nav.contact')} className="flex h-10 w-10 items-center justify-center rounded-full text-navy hover:bg-cream md:hidden">
+              <Icon name="phone" size={19} />
+            </Link>
+            <LangToggle />
+            <Link href="/estimate" aria-label={t('nav.estimate')} className="btn-primary min-h-[40px] rounded-full px-3 sm:px-4">
+              <Icon name="file" size={17} />
+              <span className="hidden sm:inline">{t('nav.estimate')}</span>
+              <EstimateCount />
+            </Link>
+          </div>
+
+          {/* Forces the second row between md and xl */}
+          <div className="order-3 hidden h-0 basis-full md:block xl:hidden" aria-hidden="true" />
+
           <form
             action="/products"
-            className="group order-last flex h-11 w-full flex-1 items-center gap-2 rounded-full border border-line bg-white/80 pl-4 pr-1 text-muted shadow-soft transition-all duration-200 focus-within:border-gold focus-within:bg-white focus-within:shadow-glow md:order-none md:w-auto"
+            className="group order-4 flex h-11 min-w-0 basis-full items-center gap-2 rounded-full border border-line bg-white/80 pl-4 pr-1 text-muted shadow-soft transition-all duration-200 focus-within:border-gold focus-within:bg-white focus-within:shadow-glow md:min-w-[200px] md:flex-1 md:basis-0 xl:order-2"
           >
             <Icon name="search" className="transition-colors group-focus-within:text-maroon" />
             <label htmlFor="hq" className="sr-only">
@@ -68,33 +94,17 @@ export async function Header() {
             </button>
           </form>
 
-          <nav className="ml-auto flex items-center gap-5 text-sm md:ml-0">
-            <NavLink href="/products" className="hidden sm:inline">
-              {t('nav.shop')}
-            </NavLink>
-            <NavLink href="/quick-order" className="hidden sm:inline">
-              {t('nav.quick')}
-            </NavLink>
-            {profile ? (
+          {/* Page links: md and up (phones use the bottom tabs) */}
+          <nav className="order-5 hidden shrink-0 items-center gap-5 whitespace-nowrap text-sm md:flex xl:order-3" aria-label="Main">
+            <NavLink href="/products">{t('nav.shop')}</NavLink>
+            <NavLink href="/quick-order">{t('nav.quick')}</NavLink>
+            <NavLink href="/contact">{t('nav.contact')}</NavLink>
+            {profile && (
               <>
-                {profile.role === 'admin' && <NavLink href="/admin">{t('nav.admin')}</NavLink>}
-                {profile.role === 'seller' && <NavLink href="/seller">{t('nav.seller')}</NavLink>}
-                <NavLink href="/orders" className="hidden sm:inline">
-                  {t('nav.orders')}
-                </NavLink>
-                <NavLink href="/account" className="hidden sm:inline">
-                  {t('nav.account')}
-                </NavLink>
+                <NavLink href="/orders">{t('nav.orders')}</NavLink>
+                <NavLink href="/account">{t('nav.account')}</NavLink>
               </>
-            ) : (
-              <NavLink href="/login">{t('nav.signIn')}</NavLink>
             )}
-            <LangToggle />
-            <Link href="/estimate" aria-label={t('nav.estimate')} className="btn-primary min-h-[40px] rounded-full px-3 sm:px-4">
-              <Icon name="file" size={17} />
-              <span className="hidden sm:inline">{t('nav.estimate')}</span>
-              <EstimateCount />
-            </Link>
           </nav>
         </div>
         <div className="toran" aria-hidden="true" />

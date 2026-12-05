@@ -11,6 +11,7 @@ import { confirmPayment, markDeliveredByAdmin, rejectPayment } from '../../actio
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink } from '@/lib/whatsapp';
 import { siteUrl } from '@/lib/bulk';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Order' };
 
@@ -44,6 +45,7 @@ export default async function AdminOrder({ params }: { params: { id: string } })
 
   return (
     <div className="flex max-w-5xl flex-col gap-4">
+      <LiveRefresh tables={[{ table: 'orders', filter: `id=eq.${params.id}` }, { table: 'sub_orders', filter: `order_id=eq.${params.id}` }, { table: 'refunds', filter: `order_id=eq.${params.id}` }]} />
       <Link href="/admin/orders" className="flex w-fit items-center gap-1 text-sm font-medium text-muted hover:text-navy">
         <Icon name="back" size={15} /> All orders
       </Link>
@@ -151,7 +153,7 @@ export default async function AdminOrder({ params }: { params: { id: string } })
                   )}
                   {s.status === 'delivered' && s.delivered_by && (
                     <span className="text-xs text-muted">
-                      {{ seller: 'Shop checked the OTP', customer: 'Customer confirmed', admin: 'Marked by admin', auto: 'Marked received automatically' }[s.delivered_by]}
+                      {{ seller: 'Shop confirmed (old OTP)', customer: 'Customer confirmed', admin: 'Marked by admin', auto: 'Marked received automatically' }[s.delivered_by]}
                     </span>
                   )}
                   {s.status === 'dispatched' && (

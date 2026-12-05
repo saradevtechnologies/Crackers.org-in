@@ -280,7 +280,7 @@ export function QuickOrder({
       )}
 
       {/* Summary: fixed at the bottom */}
-      <div className="fixed inset-x-0 bottom-[58px] z-30 border-t border-line bg-white/95 shadow-[0_-10px_30px_-18px_rgba(58,42,5,.45)] backdrop-blur md:bottom-0">
+      <div data-bottom-bar className="fixed inset-x-0 bottom-[58px] z-30 border-t border-line bg-white/95 shadow-[0_-10px_30px_-18px_rgba(58,42,5,.45)] backdrop-blur md:bottom-0">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3">
           {totals.mins.some((m) => m.short > 0) && (
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">

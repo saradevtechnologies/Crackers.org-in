@@ -61,7 +61,7 @@ export function MobileTabs() {
     { href: '/account', label: t('nav.account'), icon: 'user' as const },
   ];
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-white/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-14px_rgba(58,42,5,.3)] backdrop-blur-md md:hidden">
+    <nav data-bottom-bar className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-white/90 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-14px_rgba(58,42,5,.3)] backdrop-blur-md md:hidden">
       {tabs.map((tab) => {
         const active = isActive(path, tab.href);
         return (

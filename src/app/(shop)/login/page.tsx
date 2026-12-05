@@ -11,6 +11,9 @@ import { waitText } from '@/lib/copy';
 import { safeNext } from '@/lib/safe-next';
 import { landingFor } from '@/lib/landing';
 import { MOBILE_RE, OTP_RE, tenDigits } from '@/lib/validate';
+// TEMPORARY DEMO ACCESS: remove when SMS OTP goes live (see lib/demo-phone.ts).
+import { DEMO_PHONE } from '@/lib/demo-phone';
+import { demoOtpStart, demoOtpVerify } from './demo-actions';
 
 const RESEND_GAP = 30; // seconds between sends
 const MAX_SENDS = 4; // first send + 3 resends…
@@ -65,6 +68,7 @@ function OtpLogin() {
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
   const sentAt = useRef(0);
+  const demo = useRef(false); // TEMPORARY DEMO ACCESS
   const codeRef = useRef<HTMLInputElement>(null);
 
   const phone = `+91${digits}`;
@@ -96,9 +100,16 @@ function OtpLogin() {
     const w = waitFor(sendLog(phone));
     if (w > 0) return setInfo(t('login.resendWait', { wait: waitText(w, lang) }));
     setBusy(true);
-    const { error: e } = await createClient().auth.signInWithOtp({ phone });
+    // TEMPORARY DEMO ACCESS (remove when SMS goes live): the one test number skips SMS when DEMO_OTP_ENABLED=true.
+    demo.current = phone === DEMO_PHONE && (await demoOtpStart(phone)).on;
+    if (!demo.current) {
+      const { error: e } = await createClient().auth.signInWithOtp({ phone });
+      if (e) {
+        setBusy(false);
+        return setError(smsError(e));
+      }
+    }
     setBusy(false);
-    if (e) return setError(smsError(e));
     sendLog(phone, true);
     sentAt.current = Date.now();
     setCode('');
@@ -112,6 +123,18 @@ function OtpLogin() {
     setBusy(true);
     setError(null);
     setInfo(null);
+    // TEMPORARY DEMO ACCESS (remove when SMS goes live): fixed code checked and session created on the server.
+    if (demo.current) {
+      const r = await demoOtpVerify(phone, token);
+      setBusy(false);
+      if (!r.ok) {
+        setCode('');
+        return setError('limited' in r && r.limited ? t('login.smsLimit') : t('login.wrongCode'));
+      }
+      role.current = r.role;
+      if (!r.named) return setStep('name');
+      return finish();
+    }
     const supabase = createClient();
     const { data, error: e } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
     if (e || !data.user) {

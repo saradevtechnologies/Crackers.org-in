@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cleanSearch } from '@/components/ListControls';
 import { requireAdmin } from '@/lib/auth';
 import { age, getLateRules } from '@/lib/admin-data';
 import { inr } from '@/lib/format';
@@ -9,6 +10,7 @@ import { Icon } from '@/components/ui';
 import { NudgeButton } from './NudgeButton';
 import { ActionButton } from '@/components/ActionButton';
 import { markDeliveredByAdmin } from '../actions';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Order tracking' };
 
@@ -36,7 +38,7 @@ type Row = {
   orders: { order_no: string; confirmed_at: string | null; ship_name: string; ship_city: string; ship_state: string };
 };
 
-export default async function Tracking({ searchParams }: { searchParams: { shop?: string; state?: string; type?: string; late?: string } }) {
+export default async function Tracking({ searchParams }: { searchParams: { shop?: string; state?: string; type?: string; late?: string; q?: string; all?: string } }) {
   const { supabase } = await requireAdmin();
   const rules = await getLateRules();
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
@@ -73,7 +75,11 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
     return null;
   };
   const lateOnly = searchParams.late === 'dispatch' || searchParams.late === 'delivery' || searchParams.late === '1';
+  const search = cleanSearch(searchParams.q).toLowerCase();
+  const COLUMN_CAP = 30;
+  const showAll = searchParams.all === '1';
   const shown = rows.filter((r) => {
+    if (search && ![r.orders.order_no, r.orders.ship_name, r.orders.ship_city, r.lr_number ?? '', r.transport_name ?? '', r.shop_id].some((v) => v.toLowerCase().includes(search))) return false;
     if (!lateOnly) return true;
     if (lateness(r) !== 'late') return false;
     if (searchParams.late === 'dispatch') return r.status === 'confirmed' || r.status === 'packed';
@@ -84,6 +90,7 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
 
   return (
     <div className="flex flex-col gap-4">
+      <LiveRefresh delay={1500} tables={[{ table: 'orders' }, { table: 'sub_orders' }]} />
       <PageHeader
         title="Order tracking"
         icon="truck"
@@ -98,6 +105,7 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
       />
 
       <form className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white p-2 text-sm shadow-soft">
+        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Order no., customer, town or LR no." aria-label="Search" className="input h-11 min-w-[200px] flex-1" />
         <select name="shop" defaultValue={searchParams.shop ?? ''} className="input h-11 w-36" aria-label="Shop">
           <option value="">All shops</option>
           {shops.map((s) => (
@@ -128,7 +136,8 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
 
       <div className="grid gap-4 lg:grid-cols-4">
         {STAGES.map((st) => {
-          const items = shown.filter((r) => r.status === st.key);
+          const all = shown.filter((r) => r.status === st.key);
+          const items = showAll ? all : all.slice(0, COLUMN_CAP);
           return (
             <section key={st.key} className="flex flex-col gap-2 rounded-2xl bg-[#EFEBE4]/70 p-2.5">
               <h2 className="flex items-center justify-between gap-2 px-1.5 py-1 text-sm font-semibold text-navy">
@@ -136,7 +145,7 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
                   <span className={`h-2 w-2 rounded-full ${st.accent}`} aria-hidden="true" />
                   <Icon name={st.icon} size={16} /> {st.label}
                 </span>
-                <span className="num rounded-full bg-white px-2 text-xs font-bold">{items.length}</span>
+                <span className="num rounded-full bg-white px-2 text-xs font-bold">{all.length}</span>
               </h2>
               {items.map((r) => {
                 const l = lateness(r);
@@ -194,6 +203,11 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
                   </div>
                 );
               })}
+              {items.length < all.length && (
+                <Link href={`/admin/tracking?${new URLSearchParams({ ...Object.fromEntries(Object.entries(searchParams).filter(([, v]) => typeof v === 'string' && v)), all: '1' } as Record<string, string>)}`} className="btn-ghost min-h-[40px] text-xs">
+                  Show all {all.length}
+                </Link>
+              )}
               {!items.length && <p className="rounded-xl border border-dashed border-[#DCD3C2] px-3 py-6 text-center text-xs text-muted">Nothing here</p>}
             </section>
           );

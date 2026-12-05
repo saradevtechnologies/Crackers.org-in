@@ -15,6 +15,7 @@ import { PayoutRequestActions } from '../PayoutRequestActions';
 import { accountText } from '@/lib/payout-account';
 import type { PayoutAccountRequest } from '@/lib/types';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Seller' };
 
@@ -62,6 +63,7 @@ export default async function SellerDetail({ params }: { params: { id: string } 
 
   return (
     <div className="flex max-w-4xl flex-col gap-4">
+      <LiveRefresh delay={1500} tables={[{ table: 'sellers', filter: `id=eq.${params.id}` }, { table: 'sub_orders', filter: `seller_id=eq.${params.id}` }, { table: 'payouts', filter: `seller_id=eq.${params.id}` }]} />
       <PageTitle
         title={s.company_name}
         sub={`Shop ${s.shop_id} · joined ${dateTime(s.created_at)}`}
