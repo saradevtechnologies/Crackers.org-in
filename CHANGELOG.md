@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — Mobile app (setup)
+
+- New `mobile/` folder: one Expo (React Native) app for Android and iOS. Customers log in with mobile + SMS code; sellers with mobile + SMS code or email + password; admins are told to use the website. First screens: product list, my orders, seller orders. See `mobile/README.md`.
+- `POST /api/mobile/password-login`: email + password login for the app, with the website's lock-out (the logic moved to `src/lib/password-login.ts`, shared with the website). Admins get no session.
+
 ## Unreleased — QR delivery confirmation
 
 Run `0020_qr_delivery.sql` after 0019, and set `QR_TOKEN_SECRET` (at least 32 random characters) in Vercel.
