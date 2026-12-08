@@ -1,7 +1,7 @@
 // Run with: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TOKEN_RE, cleanToken, deliveryToken, tokenHash } from './delivery-core.ts';
+import { TOKEN_RE, cleanToken, deliveryToken, parseDeliveryReply, tokenHash } from './delivery-core.ts';
 
 const SECRET = 'x'.repeat(40);
 const SUB = '11111111-2222-3333-4444-555555555555';
@@ -38,4 +38,19 @@ test('cleanToken accepts only token-shaped input', () => {
   assert.equal(cleanToken('abc'), null);
   assert.equal(cleanToken(t + '/'), null);
   assert.equal(cleanToken(null), null);
+});
+
+test('parseDeliveryReply reads DELIVERED / PROBLEM with an order number', () => {
+  assert.deepEqual(parseDeliveryReply('DELIVERED ORD-10023'), { action: 'DELIVERED', orderNo: 'ORD-10023' });
+  assert.deepEqual(parseDeliveryReply(' delivered ord 10023 '), { action: 'DELIVERED', orderNo: 'ORD-10023' });
+  assert.deepEqual(parseDeliveryReply('Problem #10023'), { action: 'PROBLEM', orderNo: 'ORD-10023' });
+  assert.deepEqual(parseDeliveryReply('received order 10023.'), { action: 'DELIVERED', orderNo: 'ORD-10023' });
+});
+
+test('parseDeliveryReply ignores anything else', () => {
+  assert.equal(parseDeliveryReply('DELIVERED'), null);
+  assert.equal(parseDeliveryReply('not delivered ORD-10023'), null);
+  assert.equal(parseDeliveryReply('delivered ORD-10023 but one box is wet'), null);
+  assert.equal(parseDeliveryReply('hello'), null);
+  assert.equal(parseDeliveryReply(null), null);
 });

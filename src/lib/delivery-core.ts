@@ -25,3 +25,20 @@ export function cleanToken(raw: string | null | undefined) {
   const t = String(raw ?? '').trim();
   return TOKEN_RE.test(t) ? t : null;
 }
+
+export interface DeliveryReply {
+  action: 'DELIVERED' | 'PROBLEM';
+  orderNo: string;
+}
+
+/**
+ * A customer's WhatsApp reply, e.g. "DELIVERED ORD-10023", "delivered ord 10023" or "Problem #10023".
+ * Anything else (chit-chat, no order number) is null and is left for a person to read.
+ */
+export function parseDeliveryReply(text: string | null | undefined): DeliveryReply | null {
+  const m = String(text ?? '')
+    .trim()
+    .match(/^(delivered|received|problem)\b[\s:#.-]*(?:ord(?:er)?[\s:#.-]*)?(\d{4,9})[\s.!]*$/i);
+  if (!m) return null;
+  return { action: m[1].toLowerCase() === 'problem' ? 'PROBLEM' : 'DELIVERED', orderNo: `ORD-${m[2]}` };
+}
