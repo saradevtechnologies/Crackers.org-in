@@ -9,7 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { BankDetails } from '@/lib/settings';
 import { OrderCelebration } from './OrderCelebration';
 import { CancelOrder } from './CancelOrder';
-import { ReceiptPanel } from './ReceiptPanel';
+import { DeliveryPanel } from './DeliveryPanel';
 import { WhatsappCard } from './WhatsappCard';
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink, whatsappMode } from '@/lib/whatsapp';
@@ -34,6 +34,9 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
 
   const items = ((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
   const support = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? '';
+  const mine = o.customer_id === user.id;
+  const windowHours = (subs ?? []).some((s) => s.status === 'delivered') ? await issueWindowHours() : 0;
+  const issueUntil = (s: SubOrder) => (s.delivered_at ? new Date(new Date(s.delivered_at).getTime() + windowHours * 3600_000).toISOString() : null);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -117,6 +120,9 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
                 )}
               </div>
             )}
+            {mine && (s.status === 'dispatched' || s.status === 'delivered') && (
+              <DeliveryPanel orderId={o.id} subId={s.id} status={s.status} issueStatus={s.issue_status} issueUntil={issueUntil(s)} />
+            )}
           </Card>
         );
       })}
@@ -150,10 +156,10 @@ async function messageStatus(orderId: string) {
   return data.status === 'sent' ? '✓ Sent' : data.status === 'failed' ? 'Not delivered' : 'Waiting to be sent';
 }
 
-/** Days after dispatch when a parcel is marked received automatically (0017). Admin-only setting, read with the service role. */
-async function autoReceiveDays() {
-  const { data } = await createAdminClient().from('app_settings').select('value').eq('key', 'auto_receive_days').maybeSingle();
-  return Math.max(Number(data?.value) || 14, 3);
+/** Hours after delivery in which a problem can be reported (0020). Admin setting, read with the service role. */
+async function issueWindowHours() {
+  const { data } = await createAdminClient().from('app_settings').select('value').eq('key', 'delivery_issue_window_hours').maybeSingle();
+  return Number(data?.value) || 48;
 }
 
 /**

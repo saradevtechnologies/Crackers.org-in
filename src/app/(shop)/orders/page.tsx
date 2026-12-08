@@ -35,7 +35,7 @@ export default async function OrdersPage() {
               <div className="flex flex-col items-end gap-1">
                 <span className="font-medium">{inr(o.total)}</span>
                 {toConfirm.has(o.id) ? (
-                  <Badge tone="blue">On the way · tap when received</Badge>
+                  <Badge tone="blue">On the way · scan when collected</Badge>
                 ) : (
                   <Badge tone={ORDER_STATUS[o.status].tone}>{ORDER_STATUS[o.status].label}</Badge>
                 )}
