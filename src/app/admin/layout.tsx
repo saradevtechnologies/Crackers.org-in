@@ -15,7 +15,7 @@ async function AdminCounts() {
     <SetCounts
       counts={{
         payments: c.payments,
-        tracking: c.lateDispatch + c.lateDelivery,
+        tracking: c.lateDispatch + c.lateDelivery + c.deliveryIssues,
         refunds: c.refunds,
         sellers: c.sellers + c.payoutAccounts + c.referrals,
         bulk: c.bulk,

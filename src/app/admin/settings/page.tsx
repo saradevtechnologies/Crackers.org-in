@@ -50,8 +50,11 @@ export default async function AdminSettings() {
         siteUrl={String(get('site_url') ?? '')}
         commission={Number(get('commission_percent') ?? 0)}
         lateDispatch={Number(get('late_dispatch_days') ?? 2)}
-        lateDelivery={Number(get('late_delivery_days') ?? 10)}
-        autoReceive={Number(get('auto_receive_days') ?? 14)}
+        delivery={{
+          reminderDays: Number(get('delivery_reminder_days') ?? 4),
+          autoConfirmDays: Number(get('delivery_auto_confirm_days') ?? 8),
+          issueHours: Number(get('delivery_issue_window_hours') ?? 48),
+        }}
         invoice={withDefaults(get('invoice_business') as Partial<InvoiceBusiness> | undefined)}
       />
       <ContactSettings value={contactFromRows(data)} />

@@ -5,13 +5,14 @@ import { createClient } from '@/lib/supabase/server';
 
 export interface LateRules {
   dispatchDays: number;
+  /** Parcels are "late" once past the auto-confirm day (0020: delivery_auto_confirm_days) without a scan. */
   deliveryDays: number;
 }
 
 export const getLateRules = cache(async (): Promise<LateRules> => {
-  const { data } = await createClient().from('app_settings').select('key, value').in('key', ['late_dispatch_days', 'late_delivery_days']);
+  const { data } = await createClient().from('app_settings').select('key, value').in('key', ['late_dispatch_days', 'delivery_auto_confirm_days']);
   const get = (k: string, d: number) => Number(data?.find((r) => r.key === k)?.value) || d;
-  return { dispatchDays: get('late_dispatch_days', 2), deliveryDays: get('late_delivery_days', 10) };
+  return { dispatchDays: get('late_dispatch_days', 2), deliveryDays: get('delivery_auto_confirm_days', 8) };
 });
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400_000).toISOString();
@@ -25,7 +26,7 @@ export function lateDispatchQuery(supabase: SupabaseClient, rules: LateRules) {
     .lt('orders.confirmed_at', daysAgo(rules.dispatchDays));
 }
 
-/** Dispatched parts the customer hasn't collected within N days. */
+/** Dispatched parts not scanned within N days (past the auto-confirm day: usually an open problem or missed reminders). */
 export function lateDeliveryQuery(supabase: SupabaseClient, rules: LateRules) {
   return supabase
     .from('sub_orders')
@@ -39,7 +40,7 @@ export const getAdminCounts = cache(async () => {
   const supabase = createClient();
   const rules = await getLateRules();
   const head = { count: 'exact' as const, head: true };
-  const [pay, sellers, bulk, outbox, refunds, lateD, lateL, unpaid, oldestPay, payoutAcc, referrals] = await Promise.all([
+  const [pay, sellers, bulk, outbox, refunds, lateD, lateL, unpaid, oldestPay, payoutAcc, referrals, issues] = await Promise.all([
     supabase.from('orders').select('id', head).eq('status', 'payment_submitted'),
     supabase.from('sellers').select('id', head).eq('status', 'pending'),
     supabase.from('bulk_applications').select('id', head).in('status', ['pending', 'renewal_pending']).neq('document_paths', '{}'),
@@ -51,6 +52,7 @@ export const getAdminCounts = cache(async () => {
     supabase.from('orders').select('payment_submitted_at').eq('status', 'payment_submitted').order('payment_submitted_at').limit(1).maybeSingle(),
     supabase.from('payout_account_requests').select('id', head).eq('status', 'pending'),
     supabase.from('seller_referrals').select('id', head).in('status', ['pending', 'approving']),
+    supabase.from('sub_orders').select('id', head).eq('issue_status', 'open'),
   ]);
   return {
     payments: pay.count ?? 0,
@@ -63,6 +65,7 @@ export const getAdminCounts = cache(async () => {
     refunds: refunds.count ?? 0,
     lateDispatch: lateD.count ?? 0,
     lateDelivery: lateL.count ?? 0,
+    deliveryIssues: issues.count ?? 0,
     unpaidOld: unpaid.count ?? 0,
     rules,
   };

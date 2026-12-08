@@ -314,10 +314,22 @@ export async function nudgeShop(subOrderId: string) {
   return { ok: true };
 }
 
-/** Mark a dispatched parcel delivered after checking with the customer or transport office (0017). Logged. */
-export async function markDeliveredByAdmin(subOrderId: string, note: string) {
-  if (!note.trim()) return { error: 'Say how you checked, e.g. "Customer confirmed on call".' };
-  return rpc('admin_confirm_delivery', { p_sub_id: subOrderId, p_reason: note.trim() }, ['/admin']);
+// ---------- Delivery (0020) ----------
+/** Confirm a dispatched parcel after checking with the customer or lorry office. Reason required; logged. */
+export async function confirmDelivery(subOrderId: string, reason: string) {
+  if (!reason.trim()) return { error: 'Say how you checked, e.g. "Customer confirmed on call".' };
+  return rpc('admin_confirm_delivery', { p_sub_id: subOrderId, p_reason: reason.trim() }, ['/admin']);
+}
+
+/** New QR (the old label stops working), optionally a new handover code. The shop is told to reprint. Logged. */
+export async function regenerateLabel(subOrderId: string, newCode: boolean) {
+  return rpc('admin_regenerate_label', { p_sub_id: subOrderId, p_new_code: newCode }, ['/admin']);
+}
+
+/** Close a delivery problem (releases the payout hold). Logged. */
+export async function resolveIssue(subOrderId: string, note: string) {
+  if (!note.trim()) return { error: 'Say how it was resolved.' };
+  return rpc('admin_resolve_issue', { p_sub_id: subOrderId, p_note: note.trim() }, ['/admin']);
 }
 
 /** WhatsApp reminder to a customer who placed an order but hasn't paid. */
