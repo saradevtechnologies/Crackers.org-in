@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { SubOrderStatus } from '@/lib/types';
@@ -8,7 +9,22 @@ import { cancelSubOrder, dispatchOrder, markPacked } from './actions';
 
 type Mode = null | 'dispatch' | 'cancel';
 
-export function SellerOrderActions({ id, status, supportPhone }: { id: string; status: SubOrderStatus; supportPhone: string }) {
+export function SellerOrderActions({
+  id,
+  status,
+  supportPhone,
+  code,
+  printed,
+  customer,
+}: {
+  id: string;
+  status: SubOrderStatus;
+  supportPhone: string;
+  /** Handover code (0020): written on the LR, never on the label. */
+  code: string | null;
+  printed: boolean;
+  customer: string;
+}) {
   const [mode, setMode] = useState<Mode>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -45,6 +61,17 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
 
   return (
     <div className="flex flex-col gap-3">
+      {code && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8D9B5] bg-[#FFF8E8] p-3">
+          <div>
+            <p className="text-xs text-muted">Handover code · write it on the LR</p>
+            <p className="num text-2xl font-bold tracking-[0.35em] text-navy">{code}</p>
+          </div>
+          <Link href={`/seller/orders/${id}/label`} className={`${printed ? 'btn-ghost' : 'btn-primary'} min-h-[44px]`}>
+            {printed ? 'Print label again' : 'Print label'}
+          </Link>
+        </div>
+      )}
       {mode === null && (
         <div className="flex flex-wrap gap-2">
           {status === 'confirmed' && (
@@ -64,7 +91,7 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
           )}
           {status === 'dispatched' && (
             <p className="text-sm text-muted">
-              Waiting for the customer to confirm they received it. We remind them on WhatsApp; it counts for your payout once they confirm.
+              ⏳ Waiting for customer scan. The customer scans the QR on the box when they collect it; it counts for your payout 48 hours after that.
             </p>
           )}
         </div>
@@ -89,7 +116,10 @@ export function SellerOrderActions({ id, status, supportPhone }: { id: string; s
           <label className="text-sm">
             LR photo <input type="file" name="photo" accept="image/*" className="ml-2 text-sm" />
           </label>
-          {supportPhone && <p className="text-xs text-muted">Use {supportPhone} as the consignee phone on the LR.</p>}
+          <p className="text-xs text-muted">
+            On the LR write: customer {customer}{code ? `, handover code ${code}` : ''}.{supportPhone ? ` Use ${supportPhone} as the consignee phone.` : ''}
+            {!printed && ' Print the parcel label and stick it on every box before dispatch.'}
+          </p>
           <div className="flex gap-2">
             <button className="btn-primary" disabled={pending}>
               {pending ? 'Saving…' : 'Mark as dispatched'}

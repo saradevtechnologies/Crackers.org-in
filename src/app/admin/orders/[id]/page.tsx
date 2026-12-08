@@ -148,14 +148,10 @@ export default async function AdminOrder({ params }: { params: { id: string } })
                       )}
                     </span>
                   )}
-                  {s.status === 'dispatched' && s.receipt_issue && (
-                    <span className="rounded-lg bg-[#FCEBEB] px-2.5 py-1.5 text-xs text-[#8A1717]">Customer: not received · {s.receipt_issue}</span>
+                  {s.issue_status === 'open' && (
+                    <span className="rounded-lg bg-[#FCEBEB] px-2.5 py-1.5 text-xs text-[#8A1717]">Problem: {s.issue_type ?? 'reported'}{s.issue_note ? ` · ${s.issue_note}` : ''}</span>
                   )}
-                  {s.status === 'delivered' && s.delivered_by && (
-                    <span className="text-xs text-muted">
-                      {{ seller: 'Shop confirmed (old OTP)', customer: 'Customer confirmed', admin: 'Marked by admin', auto: 'Marked received automatically' }[s.delivered_by]}
-                    </span>
-                  )}
+                  {s.status === 'delivered' && s.delivered_via && <span className="text-xs text-muted">{s.delivered_via}</span>}
                   {s.status === 'dispatched' && (
                     <ActionButton
                         action={markDeliveredByAdmin.bind(null, s.id)}

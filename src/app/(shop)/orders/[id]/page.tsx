@@ -34,12 +34,6 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
 
   const items = ((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
   const support = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? '';
-  const mine = o.customer_id === user.id;
-  const autoDays = (subs ?? []).some((s) => s.status === 'dispatched') ? await autoReceiveDays() : 0;
-  const autoOn = (s: SubOrder) =>
-    s.receipt_issue_at || !s.dispatched_at
-      ? null
-      : new Date(new Date(s.dispatched_at).getTime() + autoDays * 86400_000).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
@@ -123,7 +117,6 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
                 )}
               </div>
             )}
-            {s.status === 'dispatched' && mine && <ReceiptPanel orderId={o.id} subOrderId={s.id} issue={s.receipt_issue} autoOn={autoOn(s)} />}
           </Card>
         );
       })}

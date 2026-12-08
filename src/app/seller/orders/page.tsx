@@ -4,6 +4,7 @@ import { SUB_STATUS, dateTime, inr } from '@/lib/format';
 import type { OrderItem, SubOrder, SubOrderStatus } from '@/lib/types';
 import { Badge, Empty, PageTitle } from '@/components/ui';
 import { SellerOrderActions } from './SellerOrderActions';
+import { DELIVERED_VIA, ISSUE_TYPES } from '@/lib/delivery-messages';
 import { FilterChips, NoMatches, Pager, SearchBox, cleanSearch, listHref, pageOf, rangeOf } from '@/components/ListControls';
 
 const PERIODS: { key: string; label: string; days: number }[] = [
@@ -46,6 +47,10 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
   ]);
   const subs = (data ?? []) as (SubOrder & { order_items: OrderItem[]; invoices: { id: string; invoice_no: string } | null })[];
   const total = count ?? 0;
+  // Handover codes for open parts (0020), through a function that checks the shop owns them.
+  const openIds = subs.filter((s) => ['confirmed', 'packed', 'dispatched'].includes(s.status)).map((s) => s.id);
+  const { data: codeRows } = openIds.length ? await supabase.rpc('seller_handover_codes', { p_sub_ids: openIds }) : { data: [] };
+  const codeOf = new Map(((codeRows ?? []) as { sub_order_id: string; handover_code: string; printed_at: string | null }[]).map((r) => [r.sub_order_id, r]));
   const cur = { tab: tab.key, q: q || null, type, period: period?.key ?? null };
   const href = (patch: Record<string, string | null>) => listHref('/seller/orders', cur, patch);
   const isFiltered = !!(q || type || period);
@@ -139,20 +144,26 @@ export default async function SellerOrders({ searchParams }: { searchParams: { t
                 </p>
               )}
               {s.cancel_reason && <p className="text-sm text-maroon">{s.cancel_reason}</p>}
-              {s.status === 'dispatched' && s.receipt_issue && (
-                <p className="text-sm text-maroon">Customer says not received yet: {s.receipt_issue}. Please check with the transport office.</p>
-              )}
-              {s.status === 'delivered' && s.delivered_by && s.delivered_by !== 'seller' && (
-                <p className="text-xs text-muted">
-                  {s.delivered_by === 'customer' ? 'Customer confirmed receipt' : s.delivered_by === 'auto' ? 'Marked received automatically' : 'Marked delivered by crackers.org.in'}
+              {s.issue_status === 'open' && (
+                <p className="rounded-lg bg-[#FCEBEB] px-3 py-2 text-sm text-[#8A1717]">
+                  Customer reported a problem: {s.issue_type ? ISSUE_TYPES[s.issue_type].en : 'problem'}
+                  {s.issue_note ? ` · ${s.issue_note}` : ''}. Payout for this order is on hold until our team reviews it.
                 </p>
               )}
+              {s.status === 'delivered' && s.delivered_via && <p className="text-xs text-muted">Delivered · {DELIVERED_VIA[s.delivered_via].en}</p>}
               {s.invoices && (
                 <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="text-sm font-medium">
                   🧾 Invoice {s.invoices.invoice_no}
                 </a>
               )}
-              <SellerOrderActions id={s.id} status={s.status} supportPhone={process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? ''} />
+              <SellerOrderActions
+                id={s.id}
+                status={s.status}
+                supportPhone={process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? ''}
+                code={codeOf.get(s.id)?.handover_code ?? null}
+                printed={!!codeOf.get(s.id)?.printed_at}
+                customer={`${s.ship_name}, ${s.ship_phone_masked}`}
+              />
             </section>
           ))}
         </div>
