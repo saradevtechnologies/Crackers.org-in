@@ -29,6 +29,7 @@ A marketplace for licensed Sivakasi firecracker sellers. Customers browse and or
    17. `supabase/migrations/0017_customer_received.sql`: customers confirm they received their parcel, with WhatsApp reminders and automatic confirmation (needs the daily cron).
    18. `supabase/migrations/0018_realtime_more.sql`: live updates. Order pages, admin lists and the seller panel refresh by themselves when a payment is confirmed or a parcel moves on.
    19. `supabase/migrations/0019_remove_pickup_otp.sql`: removes the pickup OTP. Parcels are closed by the customer, an admin or the automatic rule.
+   20. `supabase/migrations/0020_qr_delivery.sql`: QR delivery confirmation. Parcel labels with a QR code, a 4-digit handover code, WhatsApp reminders, auto-confirm, delivery problems and payout holds. Set `QR_TOKEN_SECRET` before shops print labels.
 3. Do every step in **[Supabase dashboard setup for bulk buyers & OTP](#supabase-dashboard-setup-for-bulk-buyers--otp)** below. Phone login, invites and password resets don't work until you do.
 
 ## 2. Run the app
@@ -53,7 +54,8 @@ npm run dev                  # http://localhost:3000
 | `WHATSAPP_AUTH_TEMPLATE_NAME` | Approved WhatsApp **authentication** template, for `OTP_SENDER=whatsapp` |
 | `MSG91_AUTH_KEY`, `MSG91_OTP_TEMPLATE_ID` | For `OTP_SENDER=msg91` |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Optional Cloudflare Turnstile on the bulk application form. Leave empty to skip |
-| `CRON_SECRET` | Any long random string. Protects `/api/cron/daily-summary` (owners' 8 am WhatsApp summary). Vercel sends it automatically |
+| `CRON_SECRET` | Any long random string. Protects `/api/cron/delivery` (7:30 IST delivery reminders and auto-confirm) and `/api/cron/daily-summary` (owners' 8 am WhatsApp summary). Vercel sends it automatically |
+| `QR_TOKEN_SECRET` | At least 32 random characters (`openssl rand -base64 48`). Signs the parcel QR codes. **Never change it after labels are printed**: every printed QR would stop working. Development uses a fixed fallback |
 | `REQUIRE_PHONE_FOR_ALL_RESETS` | `true` to require the phone code for seller/admin resets too. Default `false` (bulk buyers always need it) |
 
 Checks:
@@ -86,7 +88,9 @@ Log in at **/login/email** ("Seller or admin login" under the mobile form).
 4. **Customer:** *Sign in* → mobile number → OTP → your name → add products → *Estimate* → *Continue* → delivery details → **Send enquiry** → scan the UPI QR → enter the 12-digit UTR (+ optional screenshot).
 5. **Admin:** *Payments* → match the UTR with your bank statement → **Confirm and send to shops**. A WhatsApp update is queued for the customer.
 6. **Seller:** *Orders* → Mark packed → Dispatch (transport, LR number, LR photo). The customer gets the LR number on WhatsApp.
-7. **Customer:** after collecting the parcel, taps *I received it* on the order page (WhatsApp reminders on day 3, day 7 and the day before; marked received automatically after 14 days unless they tapped *Not received yet*). When every shop's part is delivered, the order completes and the customer sees sky shots and "Happy Diwali".
+7. **Seller:** after payment the shop gets a 4-digit **handover code** and prints the **parcel label** (*Orders → Print label*, A6 or thermal) with a QR code. Stick one on every box and write the handover code on the LR.
+8. **Customer:** at the lorry office, scans the QR on the box with the phone camera (logged in with the order's mobile). That shop's part is marked delivered at once and the page shows the handover code to give the office. QR damaged? *Order page → QR not working?* sends a code to the order's mobile, then shows the handover code. They can also reply **DELIVERED ORD-10023** or **PROBLEM ORD-10023** on WhatsApp (cloud mode only).
+   If nobody scans: WhatsApp reminders on day X and X + 2 after dispatch (default 4 and 6), and auto-confirm on day Y (default 8), never while a problem is open. Problems (not received, damaged, missing or wrong items, with a photo) can be reported up to 48 hours after delivery; they show in *Admin → Order tracking → Delivery problems*. A part counts for the seller's payout only 48 hours after delivery with no open problem. When every shop's part is delivered, the order completes and the customer sees sky shots and "Happy Diwali".
 
 Bulk buyer flow:
 
@@ -177,6 +181,7 @@ Every status change queues a message in the `notifications` table.
   - Sellers can't edit their payout bank account or UPI. They *request a change* in *Shop settings*; their registered WhatsApp is alerted, and an **owner** approves it in *Sellers → Payout accounts to verify* after calling the shop on its registered number. Payouts keep going to the old account until then.
 - **Seller can't log in?** Open the seller in *Admin → Sellers*. The **Login** box shows the login email and mobile, and when they last logged in. **Email a login code** sends a fresh code; **Send setup link on WhatsApp** sends a one-time link to the shop's registered number. New sellers can also use *Seller login → New seller? Set up your password*.
 - **Daily summary:** `vercel.json` calls `/api/cron/daily-summary` at 8:00 IST. Every owner with a mobile on their profile gets yesterday's sales and what's waiting. Set `CRON_SECRET` in Vercel.
+- **Delivery (QR):** `vercel.json` calls `/api/cron/delivery` at 7:30 IST: reminders, then auto-confirm. Days are set in *Admin → Settings → Delivery (QR scan)*. Admins can confirm a parcel by hand (with a reason), print a **New QR** (the old one stops working) or **New QR + code**, and resolve problems; all of it goes to the activity log. Mobile app API: `POST /api/delivery/confirm {token}` and `POST /api/delivery/issue {sub_order_id, type, note, photo}` with `Authorization: Bearer <Supabase access token>`. Fill in `public/.well-known/assetlinks.json` and `apple-app-site-association` when an app exists, so `/d/*` links open in it.
 
 ## Things to change before launch
 - **Wording:** `src/lib/copy.ts` holds "Send enquiry" etc. Change it once your lawyer confirms the model (platform sale vs. enquiry to the seller).

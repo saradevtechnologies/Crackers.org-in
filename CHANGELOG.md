@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased — QR delivery confirmation
+
+Run `0020_qr_delivery.sql` after 0019, and set `QR_TOKEN_SECRET` (at least 32 random characters) in Vercel.
+
+- **Parcel label:** when a payment is confirmed, each shop's part gets a 4-digit handover code and a label to print (*Seller → Orders → Print label*: A6, 4 per A4, or 100×150 mm thermal; box count; English, Tamil, Hindi). The QR holds only a random token (`/d/<token>`); the database stores only its hash. The handover code is never on the label: the shop writes it on the LR.
+- **Customer scan:** scanning with the phone camera, logged in with the order's account, marks that shop's part delivered and shows the handover code for the lorry office. Other accounts only see "This parcel belongs to another account". Scanning twice is fine. Rate-limited per user and per IP.
+- **QR damaged:** *QR not working?* on the order page sends a code to the order's mobile (3 a day), then shows the handover code and a *Confirm delivery* button.
+- **WhatsApp replies:** customers can reply `DELIVERED ORD-10023` or `PROBLEM ORD-10023` (only from the order's mobile; cloud mode only).
+- **Reminders and auto-confirm:** a new daily cron (`/api/cron/delivery`, 7:30 IST) reminds on day X and X + 2 after dispatch and auto-confirms on day Y (defaults 4 / 8), never with an open problem. Admin → Settings → *Delivery (QR scan)* replaces "Mark received automatically after" and "Not collected after".
+- **Problems:** within 48 hours of delivery (setting) the customer can report not received, damaged, missing or wrong items, with a photo (private bucket `delivery-issues`). Admins see them under *Order tracking → Delivery problems* and resolve them with a note.
+- **Payouts:** a part counts only 48 hours after delivery and never while a problem is open.
+- **Admin:** *Confirm delivery* (with a reason), *New QR* / *New QR + code* (old QR stops working; the shop is told to reprint), delivered-via badges (QR, code, reply, support, auto). Everything is logged.
+- **Messages** moved to one table (`message_templates`) with English wording; Tamil and Hindi can be added there.
+- **Mobile app ready:** `POST /api/delivery/confirm` and `POST /api/delivery/issue` with a Supabase bearer token, and placeholder `.well-known` files for app links.
+- Removed: the customer's *I received it* / *Not received yet* buttons from 0017 ("not received" is now a delivery problem). Old orders keep their history as `otp` / `button`.
+
 ## Unreleased — Pickup OTP removed
 
 Run `0019_remove_pickup_otp.sql` after 0018.
