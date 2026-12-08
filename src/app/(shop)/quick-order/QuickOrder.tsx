@@ -25,7 +25,10 @@ export interface QoProduct {
 }
 
 type Sort = 'name' | 'low' | 'high' | 'off';
-const off = (p: QoProduct) => (p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0);
+const offPct = (mrp: number, price: number) => (mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0);
+
+/** Only for active bulk buyers: product id → bulk price, and the whole-order bulk minimum. */
+export type QoBulk = { prices: Record<string, number>; min: number } | null;
 
 /**
  * One page to pick boxes of many crackers. Quantities live in the estimate (same as Add to estimate),
@@ -37,12 +40,14 @@ export function QuickOrder({
   shops,
   initialShop,
   initialCat,
+  bulk,
 }: {
   products: QoProduct[];
   categories: { id: number; slug: string; name: string }[];
   shops: { sellerId: string; shopId: string; min: number }[];
   initialShop: string;
   initialCat: string;
+  bulk: QoBulk;
 }) {
   const t = useT();
   const lines = useEstimate();
@@ -55,6 +60,11 @@ export function QuickOrder({
   const [offers, setOffers] = useState(false);
   const [sort, setSort] = useState<Sort>('name');
   const [minDialog, setMinDialog] = useState(false);
+
+  // What this customer pays per box: their bulk price if they have one for it, else the normal price.
+  const unit = (id: string, normal: number) => bulk?.prices[id] ?? normal;
+  const price = (p: QoProduct) => unit(p.id, p.price);
+  const off = (p: QoProduct) => offPct(p.mrp, price(p));
 
   const qty = useMemo(() => new Map(lines.map((l) => [l.productId, l.qty])), [lines]);
   const shopsWithProducts = useMemo(() => shops.filter((s) => products.some((p) => p.shopId === s.shopId)), [shops, products]);
@@ -71,12 +81,12 @@ export function QuickOrder({
     );
     const by: Record<Sort, (a: QoProduct, b: QoProduct) => number> = {
       name: (a, b) => a.name.localeCompare(b.name),
-      low: (a, b) => a.price - b.price,
-      high: (a, b) => b.price - a.price,
+      low: (a, b) => price(a) - price(b),
+      high: (a, b) => price(b) - price(a),
       off: (a, b) => off(b) - off(a),
     };
     return list.sort(by[sort]);
-  }, [products, shop, cat, green, inStock, offers, query, sort]);
+  }, [products, shop, cat, green, inStock, offers, query, sort, bulk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Grouped by category, in the category order.
   const groups = useMemo(() => {
@@ -103,19 +113,20 @@ export function QuickOrder({
     let mrp = 0;
     let total = 0;
     lines.forEach((l) => {
+      const each = unit(l.productId, l.price);
       boxes += l.qty;
       mrp += l.mrp * l.qty;
-      total += l.price * l.qty;
+      total += each * l.qty;
       const s = byShop.get(l.sellerId) ?? { shopId: l.shopId, amount: 0 };
-      s.amount += l.price * l.qty;
+      s.amount += each * l.qty;
       byShop.set(l.sellerId, s);
     });
     const mins = Array.from(byShop.entries()).map(([sellerId, s]) => {
       const min = shops.find((x) => x.sellerId === sellerId)?.min ?? 0;
       return { shopId: s.shopId, amount: s.amount, min, short: Math.max(0, min - s.amount) };
     });
-    return { boxes, mrp, total, save: Math.max(0, mrp - total), mins };
-  }, [lines, shops]);
+    return { boxes, mrp, total, save: Math.max(0, mrp - total), mins, bulkShort: bulk && boxes ? Math.max(0, bulk.min - total) : 0 };
+  }, [lines, shops, bulk]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = !!(shop || cat || green || inStock || offers || query);
   const chip = (on: boolean) =>
@@ -212,7 +223,9 @@ export function QuickOrder({
               {g.items.map((p) => {
                 const n = qty.get(p.id) ?? 0;
                 const pct = off(p);
-                const perPiece = p.pieces ? Math.round((p.price / p.pieces) * 100) / 100 : null;
+                const each = price(p);
+                const hasBulk = !!bulk && bulk.prices[p.id] !== undefined;
+                const perPiece = p.pieces ? Math.round((each / p.pieces) * 100) / 100 : null;
                 return (
                   <li
                     key={p.id}
@@ -234,8 +247,19 @@ export function QuickOrder({
                         {p.offer && <p className="text-xs font-semibold text-gold-text">🎁 {p.offer}</p>}
                         {/* Phone: prices under the name */}
                         <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm lg:hidden">
-                          <span className="font-semibold text-maroon">{inr(p.price)}</span>
-                          {p.mrp > p.price && <span className="text-xs text-[#8A7F72] line-through">{inr(p.mrp)}</span>}
+                          {hasBulk ? (
+                            <>
+                              <span className="font-semibold text-[#1E3A6B]">{inr(each)}</span>
+                              <span className="rounded bg-[#E8EEF8] px-1.5 text-[10px] font-semibold uppercase text-[#1E3A6B]">{t('qo.bulkTag')}</span>
+                              <span className="text-xs text-[#8A7F72] line-through">{inr(p.price)}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-semibold text-maroon">{inr(p.price)}</span>
+                              {p.mrp > p.price && <span className="text-xs text-[#8A7F72] line-through">{inr(p.mrp)}</span>}
+                              {bulk && <span className="text-[10px] text-muted">{t('price.noBulkShort')}</span>}
+                            </>
+                          )}
                           <span className="text-xs text-muted">
                             {p.pieces ? `${t('qo.pcs', { n: p.pieces })} · ${inr(perPiece ?? 0)}/pc` : ''}
                           </span>
@@ -243,8 +267,21 @@ export function QuickOrder({
                       </div>
                     </div>
                     <span className="hidden text-sm lg:block">{p.pieces ? t('qo.pcs', { n: p.pieces }) : '—'}</span>
-                    <span className="num hidden text-right text-sm text-[#8A7F72] line-through lg:block">{p.mrp > p.price ? inr(p.mrp) : ''}</span>
-                    <span className="num hidden text-right font-semibold text-maroon lg:block">{inr(p.price)}</span>
+                    <span className="num hidden text-right text-sm text-[#8A7F72] line-through lg:block">{p.mrp > each ? inr(p.mrp) : ''}</span>
+                    {hasBulk ? (
+                      <span className="num hidden text-right lg:block">
+                        <span className="block font-semibold text-[#1E3A6B]">{inr(each)}</span>
+                        <span className="block text-[11px] text-muted">
+                          <span className="rounded bg-[#E8EEF8] px-1 font-semibold uppercase text-[#1E3A6B]">{t('qo.bulkTag')}</span>{' '}
+                          <span className="line-through">{inr(p.price)}</span>
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="num hidden text-right lg:block">
+                        <span className="block font-semibold text-maroon">{inr(p.price)}</span>
+                        {bulk && <span className="block text-[10px] text-muted">{t('price.noBulkShort')}</span>}
+                      </span>
+                    )}
                     <span className="num hidden text-right text-sm lg:block">{perPiece !== null ? inr(perPiece) : '—'}</span>
                     <div className="col-start-2 flex items-center justify-between gap-3 lg:col-start-auto lg:contents">
                       {p.inStock ? (
@@ -267,7 +304,7 @@ export function QuickOrder({
                       ) : (
                         <span className="text-center text-xs font-semibold text-muted">{t('card.out')}</span>
                       )}
-                      <span className={`num text-right font-semibold ${n ? 'text-navy' : 'text-muted'}`}>{inr(p.price * n)}</span>
+                      <span className={`num text-right font-semibold ${n ? 'text-navy' : 'text-muted'}`}>{inr(each * n)}</span>
                     </div>
                   </li>
                 );
@@ -282,6 +319,13 @@ export function QuickOrder({
       {/* Summary: fixed at the bottom */}
       <div data-bottom-bar className="fixed inset-x-0 bottom-[58px] z-30 border-t border-line bg-white/95 shadow-[0_-10px_30px_-18px_rgba(58,42,5,.45)] backdrop-blur md:bottom-0">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-3">
+          {bulk && totals.boxes > 0 && (
+            <p className={`text-xs ${totals.bulkShort > 0 ? 'font-semibold text-[#1E3A6B]' : 'text-leaf-dark'}`}>
+              {totals.bulkShort > 0
+                ? `ⓘ ${t('qo.bulkShort', { min: inr(bulk.min), amount: inr(totals.bulkShort) })}`
+                : `✓ ${t('qo.bulkOk', { min: inr(bulk.min) })}`}
+            </p>
+          )}
           {totals.mins.some((m) => m.short > 0) && (
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {totals.mins.map((m) => (
@@ -326,7 +370,7 @@ export function QuickOrder({
               )}
             </div>
           </div>
-          <p className="text-[11px] text-muted">{t('qo.bulkNote')}</p>
+          <p className="text-[11px] text-muted">{t(bulk ? 'qo.bulkView' : 'qo.bulkNote')}</p>
         </div>
       </div>
 

@@ -3,6 +3,8 @@ import { getLang, getT } from '@/lib/i18n';
 import type { Category } from '@/lib/types';
 import { productPhotos } from '@/lib/product-facts';
 import { sampleImageFor } from '@/lib/sample-images';
+import { bulkPricesFor } from '@/lib/pricing';
+import { getBulkMin } from '@/lib/settings';
 import { QuickOrder, type QoProduct } from './QuickOrder';
 
 export const dynamic = 'force-dynamic';
@@ -36,6 +38,9 @@ export default async function QuickOrderPage({ searchParams }: { searchParams: {
     inStock: p.in_stock,
     image: productPhotos(p)[0] ?? sampleImageFor(p.name) ?? null,
   }));
+  // Active bulk buyers only (null for everyone else, so no bulk price reaches their page).
+  const bulkMap = await bulkPricesFor(products.map((p) => p.id));
+  const bulk = bulkMap ? { prices: Object.fromEntries(bulkMap), min: await getBulkMin() } : null;
   const categories = ((cats ?? []) as Category[]).map((c) => ({ id: c.id, slug: c.slug, name: lang === 'hi' && c.name_hi ? c.name_hi : c.name }));
   return (
     <div className="flex flex-col gap-4">
@@ -48,6 +53,7 @@ export default async function QuickOrderPage({ searchParams }: { searchParams: {
         shops={(shops ?? []).map((s) => ({ sellerId: s.id, shopId: s.shop_id, min: Number(s.min_order) }))}
         initialShop={/^\d{5}$/.test(searchParams.shop ?? '') ? searchParams.shop! : ''}
         initialCat={searchParams.cat ?? ''}
+        bulk={bulk}
       />
     </div>
   );
