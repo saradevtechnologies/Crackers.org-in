@@ -25,7 +25,7 @@ export default function Name() {
 
   return (
     <Screen>
-      <Title sub="So shops know who the parcel is for.">What's your name?</Title>
+      <Title sub="So shops know who the parcel is for.">{"What's your name?"}</Title>
       <Field label="Your name" value={name} onChangeText={setName} autoComplete="name" textContentType="name" autoFocus onSubmitEditing={save} />
       <Button title="Continue" onPress={save} busy={busy} />
       <Note msg={error} />

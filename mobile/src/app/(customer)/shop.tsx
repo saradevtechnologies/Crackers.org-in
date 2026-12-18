@@ -20,21 +20,34 @@ export default function Shop() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const load = async () => {
-    setRefreshing(true);
-    const { data, error: e } = await supabase
+  const fetchProducts = () =>
+    supabase
       .from('products')
       .select('id, name, price, mrp, pack_info, in_stock')
       .eq('active', true)
       .order('name')
       .limit(100);
-    setRefreshing(false);
+
+  const show = ({ data, error: e }: Awaited<ReturnType<typeof fetchProducts>>) => {
     setError(e ? "Couldn't load products. Pull down to try again." : null);
     setItems((data as P[] | null) ?? []);
   };
 
+  // Pull to refresh: show the spinner while reloading.
+  const load = async () => {
+    setRefreshing(true);
+    show(await fetchProducts());
+    setRefreshing(false);
+  };
+
   useEffect(() => {
-    load();
+    let active = true;
+    fetchProducts().then((res) => active && show(res));
+    return () => {
+      active = false;
+    };
+    // Load once when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
