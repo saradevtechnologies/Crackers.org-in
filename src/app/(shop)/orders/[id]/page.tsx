@@ -9,11 +9,13 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { BankDetails } from '@/lib/settings';
 import { OrderCelebration } from './OrderCelebration';
 import { CancelOrder } from './CancelOrder';
+import { DeliveryPanel } from './DeliveryPanel';
 import { WhatsappCard } from './WhatsappCard';
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink, whatsappMode } from '@/lib/whatsapp';
 import { siteUrl } from '@/lib/bulk';
 import { MOBILE_RE, maskPhone, tenDigits } from '@/lib/validate';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Order' };
 
@@ -25,11 +27,6 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
   if (!order) notFound();
   const o = order as Order;
   const { data: subs } = await supabase.from('sub_orders').select('*, order_items(*)').eq('order_id', o.id).order('shop_id');
-  const subIds = (subs ?? []).map((s) => s.id);
-  const { data: otps } = subIds.length
-    ? await supabase.from('pickup_otps').select('*').in('sub_order_id', subIds)
-    : { data: [] as { sub_order_id: string; otp: string }[] };
-  const otp = new Map((otps ?? []).map((x) => [x.sub_order_id, x.otp]));
   const { data: invs } = await supabase.from('invoices').select('id, sub_order_id, invoice_no').eq('order_id', o.id);
   const invoiceOf = new Map((invs ?? []).map((i) => [i.sub_order_id as string, i as { id: string; invoice_no: string }]));
   const st = ORDER_STATUS[o.status];
@@ -37,9 +34,13 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
 
   const items = ((subs ?? []) as (SubOrder & { order_items: OrderItem[] })[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
   const support = process.env.NEXT_PUBLIC_SUPPORT_PHONE ?? '';
+  const mine = o.customer_id === user.id;
+  const windowHours = (subs ?? []).some((s) => s.status === 'delivered') ? await issueWindowHours() : 0;
+  const issueUntil = (s: SubOrder) => (s.delivered_at ? new Date(new Date(s.delivered_at).getTime() + windowHours * 3600_000).toISOString() : null);
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
+      <LiveRefresh tables={[{ table: 'orders', filter: `id=eq.${o.id}` }, { table: 'sub_orders', filter: `order_id=eq.${o.id}` }]} />
       <OrderCelebration orderId={o.id} status={o.status} />
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -62,9 +63,9 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
 
       {o.status === 'rejected' && <ErrorNote msg={`We could not verify your payment. ${o.admin_note ?? ''} Contact support for help.`} />}
 
-      {paying && o.payment_method === 'upi' && <PaymentPanel orderId={o.id} orderNo={o.order_no} amount={Number(o.total)} submittedUtr={o.utr} />}
+      {paying && o.payment_method === 'upi' && <PaymentPanel orderId={o.id} orderNo={o.order_no} amount={Number(o.total)} submittedUtr={o.utr} hasProof={!!o.proof_path} submittedAt={o.payment_submitted_at} />}
       {paying && o.payment_method === 'bank_transfer' && (
-        <BankTransferPanel orderId={o.id} orderNo={o.order_no} amount={Number(o.total)} submittedRef={o.utr} bank={await bankDetails()} />
+        <BankTransferPanel orderId={o.id} orderNo={o.order_no} amount={Number(o.total)} submittedRef={o.utr} bank={await bankDetails()} hasProof={!!o.proof_path} submittedAt={o.payment_submitted_at} />
       )}
       {o.status === 'payment_pending' && <CancelOrder orderId={o.id} />}
 
@@ -112,18 +113,15 @@ export default async function OrderPage({ params }: { params: { id: string } }) 
                 <span className="font-medium">{s.transport_name}</span>
                 <span className="text-muted">LR number</span>
                 <span className="font-medium">{s.lr_number}</span>
-                {s.status === 'dispatched' && (
-                  <>
-                    <span className="text-muted">Pickup OTP</span>
-                    <span className="font-semibold tracking-widest text-gold-dark">{otp.get(s.id)}</span>
-                  </>
-                )}
                 {s.lr_photo_url && (
                   <a href={s.lr_photo_url} target="_blank" rel="noreferrer" className="col-span-2 mt-1 text-sm font-medium">
                     View LR photo
                   </a>
                 )}
               </div>
+            )}
+            {mine && (s.status === 'dispatched' || s.status === 'delivered') && (
+              <DeliveryPanel orderId={o.id} subId={s.id} status={s.status} issueStatus={s.issue_status} issueUntil={issueUntil(s)} />
             )}
           </Card>
         );
@@ -156,6 +154,12 @@ async function messageStatus(orderId: string) {
   if (data.read_at) return '✓ Read';
   if (data.delivered_at) return '✓ Delivered';
   return data.status === 'sent' ? '✓ Sent' : data.status === 'failed' ? 'Not delivered' : 'Waiting to be sent';
+}
+
+/** Hours after delivery in which a problem can be reported (0020). Admin setting, read with the service role. */
+async function issueWindowHours() {
+  const { data } = await createAdminClient().from('app_settings').select('value').eq('key', 'delivery_issue_window_hours').maybeSingle();
+  return Number(data?.value) || 48;
 }
 
 /**

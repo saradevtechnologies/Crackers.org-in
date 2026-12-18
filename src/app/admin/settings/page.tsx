@@ -5,6 +5,8 @@ import { requireOwner } from '@/lib/auth';
 import { BUSINESS, businessAddress } from '@/lib/business';
 import { DEFAULT_BULK_MIN, type BankDetails, type InvoiceBusiness } from '@/lib/settings';
 import { SettingsForm } from './SettingsForm';
+import { ContactSettings } from './ContactSettings';
+import { contactFromRows } from '@/lib/contact';
 
 export const metadata = { title: 'Settings' };
 
@@ -48,9 +50,14 @@ export default async function AdminSettings() {
         siteUrl={String(get('site_url') ?? '')}
         commission={Number(get('commission_percent') ?? 0)}
         lateDispatch={Number(get('late_dispatch_days') ?? 2)}
-        lateDelivery={Number(get('late_delivery_days') ?? 10)}
+        delivery={{
+          reminderDays: Number(get('delivery_reminder_days') ?? 4),
+          autoConfirmDays: Number(get('delivery_auto_confirm_days') ?? 8),
+          issueHours: Number(get('delivery_issue_window_hours') ?? 48),
+        }}
         invoice={withDefaults(get('invoice_business') as Partial<InvoiceBusiness> | undefined)}
       />
+      <ContactSettings value={contactFromRows(data)} />
     </div>
   );
 }

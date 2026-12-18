@@ -6,25 +6,37 @@ import { Badge, Card, Empty } from '@/components/ui';
 import { PageHeader, Tabs } from '@/components/admin/kit';
 import { ActionButton } from '@/components/ActionButton';
 import { createPayouts, deletePayout, markPayoutPaid } from '../actions';
+import { LiveRefresh } from '@/components/LiveRefresh';
+import { cleanSearch, listHref, NoMatches, pageOf, Pager, rangeOf, SearchBox } from '@/components/ListControls';
 
 export const metadata = { title: 'Seller payouts' };
 
 type Owed = { seller_id: string; shop_id: string; gross: number; commission: number; net: number };
 
-export default async function Payouts({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function Payouts({ searchParams }: { searchParams: { tab?: string; q?: string; page?: string } }) {
   const { supabase } = await requireOwner();
   const history = searchParams.tab === 'paid';
-  const [{ data: owedRows }, { data: payouts }, { data: sellers }] = await Promise.all([
+  const q = cleanSearch(searchParams.q);
+  const page = pageOf(searchParams.page);
+  const [{ data: owedRows }, { data: sellers }, { data: pendingRows }] = await Promise.all([
     supabase.from('payable_sub_orders').select('seller_id, shop_id, gross, commission, net'),
-    supabase
-      .from('payouts')
-      .select('*')
-      .eq('status', history ? 'paid' : 'pending')
-      .order(history ? 'paid_at' : 'created_at', { ascending: !history })
-      .limit(100),
     supabase.from('sellers').select('id, shop_id, company_name, contact_phone, upi_id, payout_account_name, payout_account_number, payout_ifsc'),
+    supabase.from('payouts').select('net').eq('status', 'pending'),
   ]);
   const sellerOf = new Map(((sellers ?? []) as Seller[]).map((s) => [s.id, s]));
+  // Search: payout no., transfer UTR, or the shop's ID / name.
+  let pq = supabase
+    .from('payouts')
+    .select('*', { count: 'exact' })
+    .eq('status', history ? 'paid' : 'pending')
+    .order(history ? 'paid_at' : 'created_at', { ascending: !history });
+  if (q) {
+    const needle = q.toLowerCase();
+    const shops = ((sellers ?? []) as Seller[]).filter((s) => s.shop_id.toLowerCase().includes(needle) || s.company_name.toLowerCase().includes(needle)).map((s) => s.id);
+    pq = pq.or([`payout_no.ilike.%${q}%`, `utr.ilike.%${q}%`, ...(shops.length ? [`seller_id.in.(${shops.slice(0, 200).join(',')})`] : [])].join(','));
+  }
+  const { data: payouts, count: total } = await pq.range(...rangeOf(page));
+  const href = (patch: Record<string, string | null>) => listHref('/admin/payouts', { tab: history ? 'paid' : null, q }, patch);
 
   const owed = new Map<string, Owed & { count: number }>();
   ((owedRows ?? []) as Owed[]).forEach((r) => {
@@ -38,10 +50,12 @@ export default async function Payouts({ searchParams }: { searchParams: { tab?: 
   const owedList = Array.from(owed.values()).sort((a, b) => b.net - a.net);
   const owedNet = owedList.reduce((t, o) => t + o.net, 0);
   const list = (payouts ?? []) as Payout[];
-  const pendingNet = list.reduce((t, p) => t + Number(p.net), 0);
+  const pendingCount = (pendingRows ?? []).length;
+  const pendingNet = (pendingRows ?? []).reduce((t, p) => t + Number(p.net), 0);
 
   return (
     <div className="flex max-w-4xl flex-col gap-5">
+      <LiveRefresh delay={1500} tables={[{ table: 'payouts' }, { table: 'sub_orders' }]} />
       <PageHeader
         title="Seller payouts"
         icon="money"
@@ -103,12 +117,13 @@ export default async function Payouts({ searchParams }: { searchParams: { tab?: 
 
       <Tabs
         items={[
-          { href: '/admin/payouts', label: 'To transfer', count: history ? undefined : list.length, active: !history },
-          { href: '/admin/payouts?tab=paid', label: 'Paid', active: history },
+          { href: listHref('/admin/payouts', { q }, {}), label: 'To transfer', count: pendingCount, active: !history },
+          { href: listHref('/admin/payouts', { q }, { tab: 'paid' }), label: 'Paid', active: history },
         ]}
       />
+      <SearchBox q={q} placeholder="Payout no., UTR, shop ID or shop name" keep={{ tab: history ? 'paid' : null }} />
 
-      {!history && list.length > 0 && <p className="font-semibold">Total to transfer: {inr(pendingNet)}</p>}
+      {!history && !q && pendingCount > 0 && <p className="font-semibold">Total to transfer: {inr(pendingNet)}</p>}
       {list.length ? (
         <div className="flex flex-col gap-3">
           {list.map((p) => {
@@ -159,9 +174,12 @@ export default async function Payouts({ searchParams }: { searchParams: { tab?: 
             );
           })}
         </div>
+      ) : q ? (
+        <NoMatches filtered clearHref={href({ q: null })} empty="" />
       ) : (
         <Empty title={history ? 'No paid payouts yet' : 'No payouts waiting'} body={history ? undefined : 'Create this week\'s payouts above.'} />
       )}
+      <Pager page={page} total={total ?? 0} href={(n) => href({ page: String(n) })} />
     </div>
   );
 }

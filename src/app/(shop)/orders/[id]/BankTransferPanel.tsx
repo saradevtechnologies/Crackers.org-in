@@ -5,10 +5,10 @@ import { useState, useTransition } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { inr } from '@/lib/format';
 import { skyShots } from '@/lib/effects';
-import { COPY } from '@/lib/copy';
 import { BANK_REF_RE } from '@/lib/validate';
 import type { BankDetails } from '@/lib/settings';
-import { ErrorNote, OkNote } from '@/components/ui';
+import { ErrorNote } from '@/components/ui';
+import { PaymentReceived } from './PaymentReceived';
 import { DocPicker } from '@/components/DocPicker';
 import { useT } from '@/components/Lang';
 import { submitPayment } from './actions';
@@ -19,12 +19,16 @@ export function BankTransferPanel({
   amount,
   submittedRef,
   bank,
+  hasProof = false,
+  submittedAt = null,
 }: {
   orderId: string;
   orderNo: string;
   amount: number;
   submittedRef: string | null;
   bank: BankDetails | null;
+  hasProof?: boolean;
+  submittedAt?: string | null;
 }) {
   const t = useT();
   const router = useRouter();
@@ -32,6 +36,8 @@ export function BankTransferPanel({
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(!!submittedRef);
+  const [editing, setEditing] = useState(false);
+  const [saved, setSaved] = useState({ ref: submittedRef ?? '', proof: hasProof, at: submittedAt });
   const [pending, start] = useTransition();
   const ready = !!bank?.account_number && !!bank?.ifsc;
   const [before, after] = t('pay.bankNote').split('{order}');
@@ -54,15 +60,26 @@ export function BankTransferPanel({
       }
       const res = await submitPayment(orderId, clean, proofPath);
       if (res.error) return setError(res.error);
+      if (!done) skyShots(1);
+      setSaved((s) => ({ ref: clean, proof: s.proof || !!proofPath, at: new Date().toISOString() }));
+      setFile(null);
       setDone(true);
-      skyShots(1);
+      setEditing(false);
       router.refresh();
     });
   };
 
+  // Submitted: show what we received instead of the bank details and form.
+  if (done && !editing)
+    return <PaymentReceived amount={amount} refLabel={t('pay.bankRef')} refValue={saved.ref} hasProof={saved.proof} submittedAt={saved.at} onEdit={() => setEditing(true)} />;
+
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-5">
-      {done && <OkNote msg={`${COPY.placedTitle}. We're verifying your bank transfer (ref ${ref.replace(/\s/g, '').toUpperCase()}) and will update you on WhatsApp.`} />}
+      {editing && (
+        <button type="button" className="w-fit text-sm text-muted underline" onClick={() => setEditing(false)}>
+          Cancel
+        </button>
+      )}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-semibold">{t('pay.bankTitle')}</h2>
         <span className="rounded-full bg-[#E8EEF8] px-2.5 py-0.5 text-xs font-semibold uppercase text-[#1E3A6B]">{t('checkout.bulkBadge')}</span>
@@ -110,7 +127,7 @@ export function BankTransferPanel({
         <DocPicker id="receipt" label={t('pay.receipt')} optional file={file} onChange={setFile} />
         <ErrorNote msg={error} />
         <button className="btn-primary min-h-[48px]" disabled={pending || !ready}>
-          {pending ? t('bulk.submitting') : done ? 'Update payment details' : t('pay.paidSubmit')}
+          {pending ? t('bulk.submitting') : done ? 'Save changes' : t('pay.paidSubmit')}
         </button>
       </form>
     </section>

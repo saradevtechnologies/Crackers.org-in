@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["REPLACE_TEAMID.in.org.crackers.app"],
+        "components": [{ "/": "/d/*", "comment": "Parcel QR: open in the app when installed" }]
+      }
+    ]
+  }
+}

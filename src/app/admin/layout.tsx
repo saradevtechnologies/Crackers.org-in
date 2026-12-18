@@ -15,7 +15,7 @@ async function AdminCounts() {
     <SetCounts
       counts={{
         payments: c.payments,
-        tracking: c.lateDispatch + c.lateDelivery,
+        tracking: c.lateDispatch + c.lateDelivery + c.deliveryIssues,
         refunds: c.refunds,
         sellers: c.sellers + c.payoutAccounts + c.referrals,
         bulk: c.bulk,
@@ -53,6 +53,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { group: 'Money', href: '/admin/payouts', label: 'Seller payouts', icon: 'money' },
       { group: 'Money', href: '/admin/exports', label: 'CSV exports', icon: 'download' },
     ]),
+    { group: 'Site', href: '/admin/messages', label: 'Contact messages', icon: 'phone' },
     { group: 'Site', href: '/admin/outbox', label: 'WhatsApp outbox', icon: 'message', countKey: 'outbox' },
     { group: 'Site', href: '/admin/hero', label: 'Home page slides', icon: 'slides' },
     { group: 'Site', href: '/admin/areas', label: 'PIN / state blocks', icon: 'map' },

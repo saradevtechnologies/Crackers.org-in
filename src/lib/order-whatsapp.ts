@@ -1,6 +1,6 @@
 import { inr } from '@/lib/format';
 
-/** Order details as a WhatsApp message (for the wa.me buttons). Never includes the pickup OTP. */
+/** Order details as a WhatsApp message (for the wa.me buttons). */
 export function orderMessage(
   o: { id: string; order_no: string; total: number | string; ship_city: string; ship_state: string; ship_pincode: string },
   statusLabel: string,

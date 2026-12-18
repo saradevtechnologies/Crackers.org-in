@@ -1,6 +1,7 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
+import { CONTACT_TAG } from '@/lib/contact';
 import { createClient } from '@/lib/supabase/server';
 import { errMsg } from '@/lib/format';
 import { GSTIN_RE, IFSC_RE } from '@/lib/validate';
@@ -10,7 +11,9 @@ export async function saveSettings(input: {
   siteUrl: string;
   commission: string;
   lateDispatch: string;
-  lateDelivery: string;
+  reminderDays: string;
+  autoConfirmDays: string;
+  issueHours: string;
   invoice: { name: string; gstin: string; address: string; phone: string; email: string; prefix: string };
   bank: { account_name: string; account_number: string; account_number2: string; ifsc: string; bank: string; branch: string };
 }) {
@@ -28,10 +31,14 @@ export async function saveSettings(input: {
   const commission = Number(input.commission || 0);
   if (!(commission >= 0 && commission <= 100)) return { error: 'Commission must be between 0 and 100%.' };
   const lateDispatch = Number(input.lateDispatch);
-  const lateDelivery = Number(input.lateDelivery);
-  if (!Number.isInteger(lateDispatch) || lateDispatch < 1 || !Number.isInteger(lateDelivery) || lateDelivery < 1) {
-    return { error: 'Late thresholds must be whole days, at least 1.' };
-  }
+  if (!Number.isInteger(lateDispatch) || lateDispatch < 1) return { error: 'Late threshold must be whole days, at least 1.' };
+  const reminderDays = Number(input.reminderDays);
+  const autoConfirmDays = Number(input.autoConfirmDays);
+  const issueHours = Number(input.issueHours);
+  if (![reminderDays, autoConfirmDays, issueHours].every(Number.isInteger)) return { error: 'Delivery settings must be whole numbers.' };
+  if (reminderDays < 1 || autoConfirmDays > 60) return { error: 'Reminder day: at least 1. Auto-confirm day: at most 60.' };
+  if (autoConfirmDays < reminderDays + 2) return { error: 'Auto-confirm must be at least 2 days after the first reminder, so both reminders go out first.' };
+  if (issueHours < 1 || issueHours > 240) return { error: 'Problem window: 1 to 240 hours.' };
   const inv = input.invoice;
   if (!inv.name) return { error: 'Enter the business name for invoices.' };
   if (inv.gstin && !GSTIN_RE.test(inv.gstin)) return { error: 'Invoice GSTIN has 15 letters and numbers, like 33ABCDE1234F1Z5.' };
@@ -51,12 +58,44 @@ export async function saveSettings(input: {
     { key: 'invoice_business', value: { ...inv, prefix: inv.prefix || 'CRK' }, scope: 'admin', updated_at: new Date().toISOString() },
     { key: 'commission_percent', value: commission, scope: 'admin', updated_at: new Date().toISOString() },
     { key: 'late_dispatch_days', value: lateDispatch, scope: 'admin', updated_at: new Date().toISOString() },
-    { key: 'late_delivery_days', value: lateDelivery, scope: 'admin', updated_at: new Date().toISOString() },
+    { key: 'delivery_reminder_days', value: reminderDays, scope: 'admin', updated_at: new Date().toISOString() },
+    { key: 'delivery_auto_confirm_days', value: autoConfirmDays, scope: 'admin', updated_at: new Date().toISOString() },
+    { key: 'delivery_issue_window_hours', value: issueHours, scope: 'admin', updated_at: new Date().toISOString() },
     ...(site ? [{ key: 'site_url', value: site, scope: 'public', updated_at: new Date().toISOString() }] : []),
   ];
   // RLS: only owners can insert/update app_settings.
   const { error } = await supabase.from('app_settings').upsert(rows);
   if (error) return { error: errMsg(error) };
   revalidatePath('/', 'layout');
+  return { ok: true };
+}
+
+/** Contact page details (0016). Owners only, through RLS on app_settings. */
+export async function saveContactSettings(input: { phone: string; whatsapp: string; email: string; address: string; hours: string; map: string }) {
+  const digits = (v: string) => v.replace(/\D/g, '');
+  const phone = input.phone.trim();
+  const whatsapp = digits(input.whatsapp).replace(/^91(?=\d{10}$)/, '');
+  if (digits(phone).length < 10 || digits(phone).length > 13) return { error: 'Enter a phone number with 10 to 13 digits.' };
+  if (!/^[6-9]\d{9}$/.test(whatsapp)) return { error: 'WhatsApp number: 10-digit Indian mobile number.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(input.email.trim())) return { error: 'Enter a valid email.' };
+  if (input.address.trim().length < 10) return { error: 'Enter the full address.' };
+  if (!input.hours.trim()) return { error: 'Enter the opening hours.' };
+  const map = input.map.trim();
+  const mapOk = !map || /^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$/.test(map) || /^https:\/\/(www\.)?google\.[a-z.]+\/maps\/embed\?/.test(map);
+  if (!mapOk) return { error: 'Map pin: coordinates like 9.4533,77.8024, or a Google Maps embed link (https://www.google.com/maps/embed?…).' };
+
+  const now = new Date().toISOString();
+  const rows = [
+    { key: 'contact_phone', value: phone, scope: 'public', updated_at: now },
+    { key: 'contact_whatsapp', value: whatsapp, scope: 'public', updated_at: now },
+    { key: 'contact_email', value: input.email.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_address', value: input.address.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_hours', value: input.hours.trim(), scope: 'public', updated_at: now },
+    { key: 'contact_map', value: map.replace(/\s+/g, ''), scope: 'public', updated_at: now },
+  ];
+  const { error } = await createClient().from('app_settings').upsert(rows);
+  if (error) return { error: errMsg(error) };
+  revalidateTag(CONTACT_TAG);
+  revalidatePath('/contact');
   return { ok: true };
 }

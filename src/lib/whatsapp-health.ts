@@ -121,8 +121,13 @@ export const getWhatsappHealth = cache(async () => {
   return (data as WhatsappHealth | null) ?? null;
 });
 
+/** TEMPORARY (demo): set to false to show the WhatsApp banner on admin pages again. */
+const HIDE_WHATSAPP_BANNER = true;
+
 /** One line for the banner on every admin page, or null when all is well. */
 export async function whatsappAlert() {
+  // TEMPORARY (demo): see HIDE_WHATSAPP_BANNER above.
+  if (HIDE_WHATSAPP_BANNER) return null;
   const [health, q] = await Promise.all([getWhatsappHealth(), queueCounts(createClient())]);
   if (whatsappMode() === 'manual') return q.oldManual ? `${q.oldManual} WhatsApp message${q.oldManual > 1 ? 's' : ''} waiting over 2 hours to be sent by hand.` : null;
   if (q.stuck) return `WhatsApp isn’t sending: ${q.stuck} message${q.stuck > 1 ? 's are' : ' is'} stuck.`;

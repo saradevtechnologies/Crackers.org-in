@@ -7,10 +7,13 @@ import { KV, PageHeader, Panel, Pill, type Tone } from '@/components/admin/kit';
 import { CopyButton } from '@/components/admin/client';
 import { ActionButton } from '@/components/ActionButton';
 import { Icon } from '@/components/ui';
-import { confirmPayment, rejectPayment } from '../../actions';
+import { confirmDelivery, confirmPayment, regenerateLabel, rejectPayment, resolveIssue } from '../../actions';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { DELIVERED_VIA, ISSUE_TYPES } from '@/lib/delivery-messages';
 import { orderMessage } from '@/lib/order-whatsapp';
 import { waLink } from '@/lib/whatsapp';
 import { siteUrl } from '@/lib/bulk';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Order' };
 
@@ -38,12 +41,25 @@ export default async function AdminOrder({ params }: { params: { id: string } })
     supabase.from('order_events').select('*').eq('order_id', o.id).order('created_at', { ascending: false }),
   ]);
   const paying = o.status === 'payment_pending' || o.status === 'payment_submitted';
+  // Delivery labels (0020, admin-only function) and signed links to problem photos (private bucket).
+  type LabelInfo = { handover_code: string; printed: boolean; printed_at: string | null; box_count: number; version: number; regenerated: number; token_hint: string | null } | null;
+  const labelEntries = await Promise.all(
+    ((subs ?? []) as Sub[]).map(async (s) => {
+      const [{ data: label }, photo] = await Promise.all([
+        supabase.rpc('admin_delivery_label', { p_sub_id: s.id }),
+        s.issue_photo_url ? createAdminClient().storage.from('delivery-issues').createSignedUrl(s.issue_photo_url, 3600) : Promise.resolve(null),
+      ]);
+      return [s.id, { label: label as LabelInfo, photo: photo?.data?.signedUrl ?? null }] as const;
+    }),
+  );
+  const delivery = new Map(labelEntries);
   const st = ORDER_STATUS[o.status];
   const { data: buyer } = await supabase.from('profiles').select('whatsapp_opt_in').eq('id', o.customer_id).maybeSingle();
   const items = ((subs ?? []) as Sub[]).filter((s) => s.status !== 'cancelled' || o.status === 'cancelled' || o.status === 'rejected').flatMap((s) => s.order_items);
 
   return (
     <div className="flex max-w-5xl flex-col gap-4">
+      <LiveRefresh tables={[{ table: 'orders', filter: `id=eq.${params.id}` }, { table: 'sub_orders', filter: `order_id=eq.${params.id}` }, { table: 'refunds', filter: `order_id=eq.${params.id}` }]} />
       <Link href="/admin/orders" className="flex w-fit items-center gap-1 text-sm font-medium text-muted hover:text-navy">
         <Icon name="back" size={15} /> All orders
       </Link>
@@ -146,12 +162,84 @@ export default async function AdminOrder({ params }: { params: { id: string } })
                       )}
                     </span>
                   )}
+                  {s.status === 'delivered' && s.delivered_via && (
+                    <span className="rounded-full bg-[#E9F5EE] px-2 py-0.5 text-[11px] font-semibold text-[#1D5A37]">{DELIVERED_VIA[s.delivered_via].en}</span>
+                  )}
+                  {s.status === 'dispatched' && (
+                    <ActionButton
+                      action={confirmDelivery.bind(null, s.id)}
+                      label="Confirm delivery"
+                      className="btn-ghost min-h-[36px] text-xs"
+                      confirm="Confirm this parcel is delivered?"
+                      askReason="How did you check?"
+                      reasons={['Customer confirmed on call', 'Lorry office confirmed pickup', 'Legacy OTP order']}
+                      done="Confirmed. The customer and shop were told."
+                    />
+                  )}
                   {s.invoices && (
                     <a href={`/invoice/${s.invoices.id}`} target="_blank" rel="noreferrer" className="btn-ghost min-h-[36px] text-xs">
                       🧾 {s.invoices.invoice_no}
                     </a>
                   )}
                 </div>
+                {delivery.get(s.id)?.label && ['confirmed', 'packed', 'dispatched'].includes(s.status) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7F5F0] px-3 py-2 text-sm">
+                    <span>
+                      Handover code <span className="num font-bold tracking-[0.25em]">{delivery.get(s.id)!.label!.handover_code}</span>
+                      <span className="text-muted">
+                        {' · '}
+                        {delivery.get(s.id)!.label!.printed ? `label printed (${delivery.get(s.id)!.label!.box_count} box${delivery.get(s.id)!.label!.box_count === 1 ? '' : 'es'})` : 'label not printed yet'}
+                        {delivery.get(s.id)!.label!.version > 1 ? ` · version ${delivery.get(s.id)!.label!.version}` : ''}
+                        {delivery.get(s.id)!.label!.token_hint ? ` · token ${delivery.get(s.id)!.label!.token_hint}…` : ''}
+                      </span>
+                    </span>
+                    <span className="flex gap-2">
+                      <ActionButton
+                        action={regenerateLabel.bind(null, s.id, false)}
+                        label="New QR"
+                        className="btn-ghost min-h-[36px] text-xs"
+                        confirm="Make a new QR for this parcel?"
+                        confirmBody={<p>The old label stops working. The shop gets a WhatsApp to print the new one. The handover code stays the same.</p>}
+                        done="New QR made. The shop was told to reprint."
+                      />
+                      <ActionButton
+                        action={regenerateLabel.bind(null, s.id, true)}
+                        label="New QR + code"
+                        className="btn-ghost min-h-[36px] text-xs"
+                        confirm="Make a new QR and a new handover code?"
+                        confirmBody={<p>Use this if the code leaked. The old label stops working and the shop must write the new code on the LR.</p>}
+                        danger
+                        done="New QR and code made. The shop was told."
+                      />
+                    </span>
+                  </div>
+                )}
+                {s.issue_status !== 'none' && (
+                  <div className={`mt-3 flex flex-col gap-1.5 rounded-lg px-3 py-2 text-sm ${s.issue_status === 'open' ? 'bg-[#FCEBEB] text-[#8A1717]' : 'bg-[#F1EEE8] text-[#5E5447]'}`}>
+                    <p className="font-semibold">
+                      {s.issue_status === 'open' ? 'Problem reported' : 'Problem resolved'}: {s.issue_type ? ISSUE_TYPES[s.issue_type].en : ''}
+                      {s.issue_reported_at && <span className="font-normal"> · {dateTime(s.issue_reported_at)}</span>}
+                    </p>
+                    {s.issue_note && <p>{s.issue_note}</p>}
+                    {delivery.get(s.id)?.photo && (
+                      <a href={delivery.get(s.id)!.photo!} target="_blank" rel="noreferrer" className="w-fit font-medium">
+                        View photo
+                      </a>
+                    )}
+                    {s.issue_resolution && <p>Resolution: {s.issue_resolution}</p>}
+                    {s.issue_status === 'open' && (
+                      <ActionButton
+                        action={resolveIssue.bind(null, s.id)}
+                        label="Resolve problem"
+                        className="btn-ghost min-h-[36px] w-fit text-xs"
+                        confirm="Mark this problem resolved?"
+                        askReason="How was it resolved?"
+                        reasons={['Shop sent the missing items', 'Refund given', 'Customer confirmed all fine']}
+                        done="Resolved. The payout hold is released."
+                      />
+                    )}
+                  </div>
+                )}
                 {s.cancel_reason && (
                   <p className="mt-3 rounded-lg bg-[#FCEBEB] px-3 py-2 text-sm text-[#8A1717]">
                     Cancelled: {s.cancel_reason}

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cleanSearch } from '@/components/ListControls';
 import { requireAdmin } from '@/lib/auth';
 import { age, getLateRules } from '@/lib/admin-data';
 import { inr } from '@/lib/format';
@@ -7,13 +8,18 @@ import type { SubOrderStatus } from '@/lib/types';
 import { PageHeader } from '@/components/admin/kit';
 import { Icon } from '@/components/ui';
 import { NudgeButton } from './NudgeButton';
+import { ActionButton } from '@/components/ActionButton';
+import { confirmDelivery } from '../actions';
+import { DELIVERED_VIA, ISSUE_TYPES } from '@/lib/delivery-messages';
+import type { DeliveredVia, IssueType } from '@/lib/types';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Order tracking' };
 
 const STAGES: { key: SubOrderStatus; label: string; icon: 'card' | 'box' | 'truck' | 'check'; accent: string }[] = [
   { key: 'confirmed', label: 'Paid, to pack', icon: 'card', accent: 'bg-gold' },
   { key: 'packed', label: 'Packed', icon: 'box', accent: 'bg-[#3B6BC4]' },
-  { key: 'dispatched', label: 'Dispatched', icon: 'truck', accent: 'bg-[#7A5AC4]' },
+  { key: 'dispatched', label: 'Waiting for scan', icon: 'truck', accent: 'bg-[#7A5AC4]' },
   { key: 'delivered', label: 'Delivered (7 days)', icon: 'check', accent: 'bg-[#2E8B57]' },
 ];
 
@@ -29,18 +35,23 @@ type Row = {
   dispatched_at: string | null;
   delivered_at: string | null;
   packed_at: string | null;
+  issue_status: 'none' | 'open' | 'resolved';
+  issue_type: IssueType | null;
+  issue_note: string | null;
+  delivered_via: DeliveredVia | null;
+  reminder_count: number;
   order_type: string;
   orders: { order_no: string; confirmed_at: string | null; ship_name: string; ship_city: string; ship_state: string };
 };
 
-export default async function Tracking({ searchParams }: { searchParams: { shop?: string; state?: string; type?: string; late?: string } }) {
+export default async function Tracking({ searchParams }: { searchParams: { shop?: string; state?: string; type?: string; late?: string; q?: string; all?: string; issue?: string } }) {
   const { supabase } = await requireAdmin();
   const rules = await getLateRules();
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
 
   let q = supabase
     .from('sub_orders')
-    .select('id, order_id, seller_id, shop_id, status, subtotal, lr_number, transport_name, dispatched_at, delivered_at, packed_at, order_type, orders!inner(order_no, confirmed_at, ship_name, ship_city, ship_state)')
+    .select('id, order_id, seller_id, shop_id, status, subtotal, lr_number, transport_name, dispatched_at, delivered_at, packed_at, issue_status, issue_type, issue_note, delivered_via, reminder_count, order_type, orders!inner(order_no, confirmed_at, ship_name, ship_city, ship_state)')
     .in('status', ['confirmed', 'packed', 'dispatched', 'delivered'])
     .or(`status.neq.delivered,delivered_at.gte.${weekAgo}`)
     .order('created_at', { ascending: true })
@@ -70,7 +81,12 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
     return null;
   };
   const lateOnly = searchParams.late === 'dispatch' || searchParams.late === 'delivery' || searchParams.late === '1';
+  const search = cleanSearch(searchParams.q).toLowerCase();
+  const COLUMN_CAP = 30;
+  const showAll = searchParams.all === '1';
   const shown = rows.filter((r) => {
+    if (search && ![r.orders.order_no, r.orders.ship_name, r.orders.ship_city, r.lr_number ?? '', r.transport_name ?? '', r.shop_id].some((v) => v.toLowerCase().includes(search))) return false;
+    if (searchParams.issue === '1' && r.issue_status !== 'open') return false;
     if (!lateOnly) return true;
     if (lateness(r) !== 'late') return false;
     if (searchParams.late === 'dispatch') return r.status === 'confirmed' || r.status === 'packed';
@@ -81,19 +97,22 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
 
   return (
     <div className="flex flex-col gap-4">
+      <LiveRefresh delay={1500} tables={[{ table: 'orders' }, { table: 'sub_orders' }]} />
       <PageHeader
         title="Order tracking"
         icon="truck"
-        sub={`Late = not dispatched ${rules.dispatchDays} days after payment, or not collected ${rules.deliveryDays} days after dispatch.`}
+        sub={`Late = not dispatched ${rules.dispatchDays} days after payment, or not collected ${rules.deliveryDays} days after dispatch. Customers confirm receipt themselves; red notes mean they said it hasn't arrived.`}
         summary={[
           { label: 'In progress', value: rows.filter((r) => r.status !== 'delivered').length },
           { label: 'Late to dispatch', value: rows.filter((r) => (r.status === 'confirmed' || r.status === 'packed') && lateness(r) === 'late').length, tone: 'bad' },
           { label: 'Not collected', value: rows.filter((r) => r.status === 'dispatched' && lateness(r) === 'late').length, tone: 'warn' },
+          { label: 'Open problems', value: rows.filter((r) => r.issue_status === 'open').length, tone: 'bad' },
           { label: 'Delivered (7 d)', value: rows.filter((r) => r.status === 'delivered').length, tone: 'good' },
         ]}
       />
 
       <form className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-white p-2 text-sm shadow-soft">
+        <input name="q" defaultValue={searchParams.q ?? ''} placeholder="Order no., customer, town or LR no." aria-label="Search" className="input h-11 min-w-[200px] flex-1" />
         <select name="shop" defaultValue={searchParams.shop ?? ''} className="input h-11 w-36" aria-label="Shop">
           <option value="">All shops</option>
           {shops.map((s) => (
@@ -124,7 +143,8 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
 
       <div className="grid gap-4 lg:grid-cols-4">
         {STAGES.map((st) => {
-          const items = shown.filter((r) => r.status === st.key);
+          const all = shown.filter((r) => r.status === st.key);
+          const items = showAll ? all : all.slice(0, COLUMN_CAP);
           return (
             <section key={st.key} className="flex flex-col gap-2 rounded-2xl bg-[#EFEBE4]/70 p-2.5">
               <h2 className="flex items-center justify-between gap-2 px-1.5 py-1 text-sm font-semibold text-navy">
@@ -132,7 +152,7 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
                   <span className={`h-2 w-2 rounded-full ${st.accent}`} aria-hidden="true" />
                   <Icon name={st.icon} size={16} /> {st.label}
                 </span>
-                <span className="num rounded-full bg-white px-2 text-xs font-bold">{items.length}</span>
+                <span className="num rounded-full bg-white px-2 text-xs font-bold">{all.length}</span>
               </h2>
               {items.map((r) => {
                 const l = lateness(r);
@@ -163,19 +183,49 @@ export default async function Tracking({ searchParams }: { searchParams: { shop?
                         {r.transport_name} · LR <span className="font-mono">{r.lr_number}</span>
                       </p>
                     )}
+                    {r.status === 'dispatched' && r.dispatched_at && (
+                      <p className="text-xs text-muted">
+                        Day {Math.floor((now - new Date(r.dispatched_at).getTime()) / 86400_000)} since dispatch · {r.reminder_count} reminder{r.reminder_count === 1 ? '' : 's'}
+                      </p>
+                    )}
+                    {r.status === 'delivered' && r.delivered_via && (
+                      <span className="w-fit rounded-full bg-[#E9F5EE] px-2 py-0.5 text-[11px] font-semibold text-[#1D5A37]">{DELIVERED_VIA[r.delivered_via].en}</span>
+                    )}
+                    {r.issue_status === 'open' && (
+                      <Link href={`/admin/orders/${r.order_id}`} className="rounded-lg bg-[#FCEBEB] px-2 py-1 text-xs text-[#8A1717]">
+                        Problem: {r.issue_type ? ISSUE_TYPES[r.issue_type].en : 'reported'}
+                        {r.issue_note ? ` · ${r.issue_note}` : ''}
+                      </Link>
+                    )}
                     {r.status !== 'delivered' && (
-                      <div className="flex gap-2 pt-1">
+                      <div className="flex flex-wrap gap-2 pt-1">
                         <NudgeButton id={r.id} />
                         {phoneOf.get(r.seller_id) && (
                           <a href={`tel:${phoneOf.get(r.seller_id)}`} className="btn-ghost min-h-[40px] px-3 text-xs">
                             <Icon name="phone" size={14} /> Call
                           </a>
                         )}
+                        {r.status === 'dispatched' && (
+                      <ActionButton
+                        action={confirmDelivery.bind(null, r.id)}
+                        label="Confirm delivery"
+                        className="btn-ghost min-h-[40px] px-3 text-xs"
+                        confirm="Confirm this parcel is delivered?"
+                        askReason="How did you check?"
+                        reasons={['Customer confirmed on call', 'Lorry office confirmed pickup', 'Legacy OTP order']}
+                        done="Confirmed. The customer and shop were told."
+                      />
+                        )}
                       </div>
                     )}
                   </div>
                 );
               })}
+              {items.length < all.length && (
+                <Link href={`/admin/tracking?${new URLSearchParams({ ...Object.fromEntries(Object.entries(searchParams).filter(([, v]) => typeof v === 'string' && v)), all: '1' } as Record<string, string>)}`} className="btn-ghost min-h-[40px] text-xs">
+                  Show all {all.length}
+                </Link>
+              )}
               {!items.length && <p className="rounded-xl border border-dashed border-[#DCD3C2] px-3 py-6 text-center text-xs text-muted">Nothing here</p>}
             </section>
           );

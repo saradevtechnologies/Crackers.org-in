@@ -5,6 +5,7 @@ import { cleanQuery } from '@/lib/admin-search';
 import type { Order, OrderStatus } from '@/lib/types';
 import { Chips, EmptyState, PageHeader, Pill, type Tone } from '@/components/admin/kit';
 import { Icon } from '@/components/ui';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'All orders' };
 
@@ -40,6 +41,7 @@ export default async function AdminOrders({ searchParams }: { searchParams: { st
 
   return (
     <div className="flex flex-col">
+      <LiveRefresh delay={1500} tables={[{ table: 'orders' }, { table: 'sub_orders' }]} />
       <PageHeader title="All orders" icon="list" sub={`${count ?? 0} order${count === 1 ? '' : 's'}${status ? ` · ${ORDER_STATUS[status].label}` : ''}`} />
 
       <div className="mb-4 flex flex-col gap-3">

@@ -8,6 +8,7 @@ import { discountPct, inr } from '@/lib/format';
 import { ProductImage } from '@/components/ProductImage';
 import { QtyAdd } from './QtyAdd';
 import { Gallery } from './Gallery';
+import { LicenceVerified } from './LicenceVerified';
 import { productFacts, productPhotos } from '@/lib/product-facts';
 import { Badge, Icon } from '@/components/ui';
 
@@ -44,8 +45,17 @@ export default async function ProductPage({ params }: { params: { id: string } }
         </div>
         <div>
           <h1 className="text-2xl font-semibold leading-snug">{p.name}</h1>
-          <p className="text-sm text-muted">
-            Sold by <Link href={`/products?shop=${p.shop_id}`}>Shop {p.shop_id}</Link> · Licence verified
+          <p className="flex flex-wrap items-center gap-x-1 text-sm text-muted">
+            <span>
+              Sold by <Link href={`/products?shop=${p.shop_id}`}>Shop {p.shop_id}</Link>
+            </span>
+            {/* public_shops lists only approved shops, and approval means an admin checked the licence. */}
+            {shop && (
+              <>
+                <span aria-hidden="true">·</span>
+                <LicenceVerified />
+              </>
+            )}
           </p>
         </div>
         {bulk && bulkPrice ? (

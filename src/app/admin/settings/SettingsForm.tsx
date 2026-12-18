@@ -13,7 +13,7 @@ export function SettingsForm({
   siteUrl,
   commission,
   lateDispatch,
-  lateDelivery,
+  delivery,
   invoice,
 }: {
   bulkMin: number;
@@ -21,7 +21,8 @@ export function SettingsForm({
   siteUrl: string;
   commission: number;
   lateDispatch: number;
-  lateDelivery: number;
+  /** 0020: reminder day, auto-confirm day (both from dispatch) and hours to report a problem after delivery. */
+  delivery: { reminderDays: number; autoConfirmDays: number; issueHours: number };
   invoice: InvoiceBusiness;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +44,9 @@ export function SettingsForm({
             siteUrl: g('site_url'),
             commission: g('commission'),
             lateDispatch: g('late_dispatch'),
-            lateDelivery: g('late_delivery'),
+            reminderDays: g('delivery_reminder_days'),
+            autoConfirmDays: g('delivery_auto_confirm_days'),
+            issueHours: g('delivery_issue_window_hours'),
             invoice: {
               name: g('inv_name'),
               gstin: g('inv_gstin').toUpperCase(),
@@ -102,9 +105,19 @@ export function SettingsForm({
 
       <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 shadow-soft">
         <h2 className="font-semibold">When is an order late?</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Not dispatched after (days)" name="late_dispatch" type="number" min={1} max={30} defaultValue={lateDispatch} />
-          <Field label="Not collected after (days)" name="late_delivery" type="number" min={1} max={60} defaultValue={lateDelivery} />
+        <Field label="Not dispatched after (days)" name="late_dispatch" type="number" min={1} max={30} defaultValue={lateDispatch} />
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 shadow-soft">
+        <h2 className="font-semibold">Delivery (QR scan)</h2>
+        <p className="text-sm text-muted">
+          Customers confirm by scanning the QR on the box. If they don&apos;t, they get WhatsApp reminders on day X and X + 2 after dispatch,
+          and the parcel is marked delivered on day Y (never with an open problem).
+        </p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="First reminder: day X" name="delivery_reminder_days" type="number" min={1} max={30} defaultValue={delivery.reminderDays} />
+          <Field label="Auto-confirm: day Y" name="delivery_auto_confirm_days" type="number" min={3} max={60} defaultValue={delivery.autoConfirmDays} hint="At least X + 2." />
+          <Field label="Problem window (hours)" name="delivery_issue_window_hours" type="number" min={1} max={240} defaultValue={delivery.issueHours} hint="After delivery. Payouts wait for it too." />
         </div>
       </section>
 

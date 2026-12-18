@@ -3,6 +3,7 @@ import { age } from '@/lib/admin-data';
 import { inr } from '@/lib/format';
 import { Chips, PageHeader, Tabs } from '@/components/admin/kit';
 import { PaymentsInbox, type PayRow } from './PaymentsInbox';
+import { cleanSearch, NoMatches, pageOf, Pager, PER_PAGE, rangeOf, SearchBox } from '@/components/ListControls';
 
 export const metadata = { title: 'Payments' };
 
@@ -15,7 +16,7 @@ function todayStartIST() {
   return new Date(ist.getTime() - 5.5 * 3600_000).toISOString();
 }
 
-export default async function AdminPayments({ searchParams }: { searchParams: { tab?: string; method?: string } }) {
+export default async function AdminPayments({ searchParams }: { searchParams: { tab?: string; method?: string; q?: string; page?: string } }) {
   const { supabase } = await requireAdmin();
   const tab: TabKey = searchParams.tab === 'unpaid' ? 'unpaid' : searchParams.tab === 'today' ? 'today' : 'verify';
   const method = searchParams.method === 'upi' || searchParams.method === 'bank_transfer' ? searchParams.method : null;
@@ -24,15 +25,17 @@ export default async function AdminPayments({ searchParams }: { searchParams: { 
 
   let q = supabase
     .from('orders')
-    .select('id, order_no, total, status, payment_method, utr, proof_path, ship_name, ship_phone, ship_city, ship_state, order_type, buyer_shop_name, buyer_gstin, created_at, payment_submitted_at, confirmed_at, sub_orders(shop_id, subtotal)')
-    .limit(200);
+    .select('id, order_no, total, status, payment_method, utr, proof_path, ship_name, ship_phone, ship_city, ship_state, order_type, buyer_shop_name, buyer_gstin, created_at, payment_submitted_at, confirmed_at, sub_orders(shop_id, subtotal)', { count: 'exact' });
+  const search = cleanSearch(searchParams.q);
+  const page = pageOf(searchParams.page);
+  if (search) q = q.or(`order_no.ilike.%${search}%,ship_name.ilike.%${search}%,ship_phone.ilike.%${search}%,utr.ilike.%${search}%,buyer_shop_name.ilike.%${search}%`);
   if (tab === 'today') q = q.in('status', ['confirmed', 'completed']).gte('confirmed_at', today).order('confirmed_at', { ascending: false });
   else if (tab === 'unpaid') q = q.eq('status', 'payment_pending').order('created_at', { ascending: true });
   else q = q.eq('status', STATUS.verify).order('payment_submitted_at', { ascending: true, nullsFirst: false });
   if (method) q = q.eq('payment_method', method);
 
-  const [{ data }, verifyCount, unpaidCount, todayCount] = await Promise.all([
-    q,
+  const [{ data, count: found }, verifyCount, unpaidCount, todayCount] = await Promise.all([
+    q.range(...rangeOf(page, PER_PAGE * 2)),
     supabase.from('orders').select('id', head).eq('status', 'payment_submitted'),
     supabase.from('orders').select('id', head).eq('status', 'payment_pending'),
     supabase.from('orders').select('id', head).in('status', ['confirmed', 'completed']).gte('confirmed_at', today),
@@ -56,12 +59,15 @@ export default async function AdminPayments({ searchParams }: { searchParams: { 
 
   const total = rows.reduce((t, r) => t + r.total, 0);
   const oldest = tab === 'verify' ? rows[0]?.payment_submitted_at : tab === 'unpaid' ? rows[0]?.created_at : null;
-  const href = (patch: { tab?: string | null; method?: string | null }) => {
+  const href = (patch: { tab?: string | null; method?: string | null; q?: string | null; page?: number }) => {
     const p = new URLSearchParams();
     const t = patch.tab !== undefined ? patch.tab : tab === 'verify' ? null : tab;
     const m = patch.method !== undefined ? patch.method : method;
+    const s = patch.q !== undefined ? patch.q : search;
     if (t) p.set('tab', t);
     if (m) p.set('method', m);
+    if (s) p.set('q', s);
+    if (patch.page && patch.page > 1) p.set('page', String(patch.page));
     return `/admin/payments${p.size ? `?${p}` : ''}`;
   };
 
@@ -78,7 +84,7 @@ export default async function AdminPayments({ searchParams }: { searchParams: { 
               : 'Payments confirmed today.'
         }
         summary={[
-          { label: tab === 'verify' ? 'To verify' : tab === 'unpaid' ? 'Not paid' : 'Confirmed today', value: rows.length, tone: tab === 'verify' && rows.length ? 'brand' : 'neutral' },
+          { label: tab === 'verify' ? 'To verify' : tab === 'unpaid' ? 'Not paid' : 'Confirmed today', value: found ?? rows.length, tone: tab === 'verify' && rows.length ? 'brand' : 'neutral' },
           { label: 'Amount', value: inr(total) },
           ...(oldest ? [{ label: 'Oldest waiting', value: age(oldest), tone: (Date.now() - new Date(oldest).getTime() > 6 * 3600_000 ? 'bad' : 'warn') as 'bad' | 'warn' }] : []),
         ]}
@@ -102,7 +108,15 @@ export default async function AdminPayments({ searchParams }: { searchParams: { 
           />
         </div>
       </div>
-      <PaymentsInbox key={`${tab}-${method ?? 'all'}`} rows={rows} tab={tab} />
+      <div className="mb-4">
+        <SearchBox q={search} placeholder="Order no., customer, phone, UTR / ref or shop name" keep={{ tab: tab === 'verify' ? null : tab, method }} />
+      </div>
+      {search && !rows.length ? (
+        <NoMatches filtered clearHref={href({ q: null })} empty="" />
+      ) : (
+        <PaymentsInbox key={`${tab}-${method ?? 'all'}-${search}-${page}`} rows={rows} tab={tab} />
+      )}
+      <Pager page={page} total={found ?? 0} per={PER_PAGE * 2} href={(n) => href({ page: n })} />
     </div>
   );
 }

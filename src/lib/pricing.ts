@@ -13,10 +13,14 @@ export async function bulkPricesFor(productIds: string[]): Promise<Map<string, n
   return fetchBulkPrices(supabase, productIds);
 }
 
+/** In batches of 150 ids, so long lists (Quick order loads up to 3000) stay within URL and row limits. */
 export async function fetchBulkPrices(supabase: SupabaseClient, productIds: string[]) {
   const map = new Map<string, number>();
-  if (!productIds.length) return map;
-  const { data } = await supabase.from('product_bulk_prices').select('product_id, bulk_price').in('product_id', productIds);
-  (data ?? []).forEach((r) => map.set(r.product_id as string, Number(r.bulk_price)));
+  const batches: string[][] = [];
+  for (let i = 0; i < productIds.length; i += 150) batches.push(productIds.slice(i, i + 150));
+  const results = await Promise.all(
+    batches.map((ids) => supabase.from('product_bulk_prices').select('product_id, bulk_price').in('product_id', ids)),
+  );
+  results.forEach(({ data }) => (data ?? []).forEach((r) => map.set(r.product_id as string, Number(r.bulk_price))));
   return map;
 }

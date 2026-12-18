@@ -129,7 +129,22 @@ export interface SubOrder {
   cancel_reason: string | null;
   created_at: string;
   dispatched_at: string | null;
+  /** How it was confirmed (0020). otp / button: older orders only. */
+  delivered_via: DeliveredVia | null;
+  /** Who confirmed it (customer or admin); null for auto-confirm. */
+  delivered_by: string | null;
+  issue_status: 'none' | 'open' | 'resolved';
+  issue_type: IssueType | null;
+  issue_note: string | null;
+  issue_photo_url: string | null;
+  issue_reported_at: string | null;
+  issue_resolution: string | null;
+  reminder_sent_at: string | null;
+  reminder_count: number;
 }
+
+export type DeliveredVia = 'qr' | 'code' | 'reply' | 'support' | 'auto' | 'otp' | 'button';
+export type IssueType = 'not_received' | 'damaged' | 'missing_items' | 'wrong_items' | 'other' | 'reported_by_reply';
 
 export interface OrderItem {
   id: number;

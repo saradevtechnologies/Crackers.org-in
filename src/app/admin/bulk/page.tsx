@@ -6,6 +6,7 @@ import { PageHeader, Tabs } from '@/components/admin/kit';
 import { dateTime } from '@/lib/format';
 import { documentLinks, todayIST } from '@/lib/bulk';
 import { BulkActions } from './BulkActions';
+import { cleanSearch, listHref, NoMatches, pageOf, Pager, rangeOf, SearchBox } from '@/components/ListControls';
 
 const TABS: { key: BulkStatus; label: string }[] = [
   { key: 'pending', label: 'Pending' },
@@ -17,17 +18,20 @@ const TABS: { key: BulkStatus; label: string }[] = [
 
 export const metadata = { title: 'Bulk buyers' };
 
-export default async function AdminBulk({ searchParams }: { searchParams: { tab?: string } }) {
+export default async function AdminBulk({ searchParams }: { searchParams: { tab?: string; q?: string; page?: string } }) {
   const { supabase } = await requireAdmin();
   const tab = TABS.find((x) => x.key === searchParams.tab)?.key ?? 'pending';
-  const [{ data }, ...counts] = await Promise.all([
-    supabase
-      .from('bulk_applications')
-      .select('*')
-      .eq('status', tab)
-      .neq('document_paths', '{}')
-      .order(tab === 'pending' || tab === 'renewal_pending' ? 'updated_at' : 'reviewed_at', { ascending: tab === 'pending' || tab === 'renewal_pending' })
-      .limit(100),
+  const q = cleanSearch(searchParams.q);
+  const page = pageOf(searchParams.page);
+  let list = supabase
+    .from('bulk_applications')
+    .select('*', { count: 'exact' })
+    .eq('status', tab)
+    .neq('document_paths', '{}')
+    .order(tab === 'pending' || tab === 'renewal_pending' ? 'updated_at' : 'reviewed_at', { ascending: tab === 'pending' || tab === 'renewal_pending' });
+  if (q) list = list.or(`shop_name.ilike.%${q}%,owner_name.ilike.%${q}%,application_no.ilike.%${q}%,city.ilike.%${q}%,gstin.ilike.%${q}%,licence_number.ilike.%${q}%,phone.ilike.%${q}%`);
+  const [{ data, count: total }, ...counts] = await Promise.all([
+    list.range(...rangeOf(page)),
     ...TABS.map((x) =>
       supabase.from('bulk_applications').select('id', { count: 'exact', head: true }).eq('status', x.key).neq('document_paths', '{}'),
     ),
@@ -35,11 +39,15 @@ export default async function AdminBulk({ searchParams }: { searchParams: { tab?
   const apps = (data ?? []) as BulkApplication[];
   const docs = new Map(await Promise.all(apps.map(async (a) => [a.id, await documentLinks(a.document_paths)] as const)));
   const today = todayIST();
+  const href = (patch: Record<string, string | null>) => listHref('/admin/bulk', { tab, q }, patch);
 
   return (
     <div className="max-w-4xl">
       <PageHeader title="Bulk buyers" icon="users" sub="Licensed shop owners applying for bulk prices. Check the licence copy, expiry and GSTIN before approving." />
-      <Tabs items={TABS.map((x, i) => ({ href: `/admin/bulk?tab=${x.key}`, label: x.label, count: counts[i].count ?? 0, active: x.key === tab }))} />
+      <Tabs items={TABS.map((x, i) => ({ href: listHref('/admin/bulk', { q }, { tab: x.key }), label: x.label, count: counts[i].count ?? 0, active: x.key === tab }))} />
+      <div className="mb-4">
+        <SearchBox q={q} placeholder="Shop, owner, application no., city, GSTIN, licence no. or mobile" keep={{ tab }} />
+      </div>
 
       {apps.length ? (
         <div className="flex flex-col gap-3">
@@ -91,9 +99,12 @@ export default async function AdminBulk({ searchParams }: { searchParams: { tab?
             );
           })}
         </div>
+      ) : q ? (
+        <NoMatches filtered clearHref={href({ q: null })} empty="" />
       ) : (
         <Empty title={`No ${TABS.find((x) => x.key === tab)!.label.toLowerCase()} applications`} />
       )}
+      <Pager page={page} total={total ?? 0} href={(n) => href({ page: String(n) })} />
     </div>
   );
 }

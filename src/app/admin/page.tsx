@@ -4,6 +4,7 @@ import { age, getAdminCounts } from '@/lib/admin-data';
 import { inr } from '@/lib/format';
 import { ErrorNote, Icon, type IconName } from '@/components/ui';
 import { EmptyState, PageHeader, Panel, StatCard } from '@/components/admin/kit';
+import { LiveRefresh } from '@/components/LiveRefresh';
 
 export const metadata = { title: 'Admin dashboard' };
 
@@ -63,12 +64,13 @@ export default async function AdminHome({ searchParams }: { searchParams: { deni
   const actions: { n: number; label: string; hint: string; href: string; icon: IconName; urgent?: boolean }[] = [
     { n: c.payments, label: 'Payments to verify', hint: c.oldestPaymentAt ? `Oldest waiting ${age(c.oldestPaymentAt)}` : '', href: '/admin/payments', icon: 'card', urgent: true },
     { n: c.refunds, label: 'Refunds owed', hint: 'A shop cancelled after payment', href: '/admin/refunds', icon: 'refund', urgent: true },
+    { n: c.deliveryIssues, label: 'Delivery problems', hint: 'Payout on hold until resolved', href: '/admin/tracking?issue=1', icon: 'alert', urgent: true },
     { n: c.lateDispatch, label: 'Late to dispatch', hint: `Paid over ${c.rules.dispatchDays} days ago`, href: '/admin/tracking?late=dispatch', icon: 'clock', urgent: true },
     { n: c.payoutAccounts, label: 'Payout accounts to verify', hint: 'Call the shop before approving', href: '/admin/sellers/payout-accounts', icon: 'shield', urgent: true },
     { n: c.sellers, label: 'Sellers to approve', hint: 'Check licence and GST', href: '/admin/sellers', icon: 'store' },
     { n: c.referrals, label: 'Referred sellers to approve', hint: 'The shop has agreed', href: '/admin/sellers/referred', icon: 'store' },
     { n: c.bulk, label: 'Bulk applications', hint: 'Check licence and GSTIN', href: '/admin/bulk', icon: 'users' },
-    { n: c.lateDelivery, label: 'Parcels not collected', hint: `Dispatched over ${c.rules.deliveryDays} days ago`, href: '/admin/tracking?late=delivery', icon: 'truck' },
+    { n: c.lateDelivery, label: `Waiting past day ${c.rules.deliveryDays}`, hint: 'Dispatched, not scanned or auto-confirmed', href: '/admin/tracking?late=delivery', icon: 'truck' },
     { n: c.unpaidOld, label: 'Unpaid for over a day', hint: 'Send a reminder', href: '/admin/payments?tab=unpaid', icon: 'bell' },
     { n: c.outbox, label: 'WhatsApp messages to send', hint: 'Open the outbox', href: '/admin/outbox', icon: 'message' },
   ];
@@ -78,6 +80,7 @@ export default async function AdminHome({ searchParams }: { searchParams: { deni
 
   return (
     <div className="flex flex-col gap-6">
+      <LiveRefresh delay={1500} tables={[{ table: 'orders' }, { table: 'sub_orders' }, { table: 'sellers' }, { table: 'refunds' }]} />
       <PageHeader
         title={`${greet}${profile.full_name ? `, ${profile.full_name.split(' ')[0]}` : ''}`}
         sub={open.length ? `${open.length} thing${open.length > 1 ? 's' : ''} need${open.length > 1 ? '' : 's'} you today.` : 'Nothing is waiting for you right now.'}
